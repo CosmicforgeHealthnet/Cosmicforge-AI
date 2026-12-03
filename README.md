@@ -6,7 +6,7 @@ CosmicForge AI is the central artificial intelligence platform for the CosmicFor
 | --- | --- |
 | Language and framework | Python 3.12, FastAPI, Pydantic v2 |
 | Architecture | Modular monolith with DBOS durable workflow workers |
-| Data | PostgreSQL 16 + pgvector (single source of truth), Valkey, S3-compatible object storage |
+| Data | PostgreSQL 16 + pgvector (single source of truth), S3-compatible object storage, Valkey cache |
 | Intelligence | Pydantic AI agents, LiteLLM beneath the CosmicForge router, multi-provider failover from day 1, open-source models on CPU (day 1) and GPU (week 5) |
 | Scope | 30 functional modules (C01–C30), 24 agents, delivered in 16 weeks |
 
