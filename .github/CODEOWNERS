@@ -1,0 +1,13 @@
+# One owning team per top-level package. Replace the placeholders with GitHub teams or users
+# once owners are named (development specification, section 26). Safety-critical paths need
+# the technical lead.
+#
+# /src/cosmicforge_ai/core/orchestration/   TECH-LEAD
+# /src/cosmicforge_ai/tools/confirmations/  TECH-LEAD
+# /src/cosmicforge_ai/tools/idempotency/    TECH-LEAD
+# /src/cosmicforge_ai/security/             TECH-LEAD
+# /src/cosmicforge_ai/policy/               TECH-LEAD
+# /src/cosmicforge_ai/trading/risk/         TECH-LEAD QUANT-ENGINEER
+# /src/cosmicforge_ai/models/               AI-ENGINEERS
+# /src/cosmicforge_ai/products/             PLATFORM-ENGINEERS
+# /deployments/                             DEVOPS

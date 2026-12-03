@@ -1,0 +1,23 @@
+# Production application server. PostgreSQL runs on a dedicated host with a streaming
+# standby from week 10; only Nginx is exposed publicly (behind Cloudflare).
+services:
+  postgres:
+    profiles: ["local-db"]
+  api:
+    restart: always
+    environment:
+      APP_ENV: production
+    deploy:
+      resources:
+        limits: { memory: 1g }
+  worker:
+    restart: always
+    environment:
+      APP_ENV: production
+  nginx:
+    image: nginx:1.27-alpine
+    restart: always
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deployments/nginx:/etc/nginx/conf.d:ro
+    depends_on: [api]

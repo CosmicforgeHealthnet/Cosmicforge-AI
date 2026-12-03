@@ -1,0 +1,18 @@
+# Local development: expose ports, add object storage and AI tracing.
+services:
+  postgres:
+    ports: ["5432:5432"]
+  valkey:
+    ports: ["6379:6379"]
+  api:
+    ports: ["8000:8000"]
+    command: ["uvicorn", "cosmicforge_ai.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    volumes:
+      - ./src:/app/src
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports: ["9000:9000", "9001:9001"]
+    environment:
+      MINIO_ROOT_USER: cosmicforge
+      MINIO_ROOT_PASSWORD: cosmicforge-dev

@@ -1,0 +1,19 @@
+# Experimentation agent: versioned configuration run by agents/framework.
+# Agents never change their own permissions, grant authorization or approve their own high-risk actions.
+id: experimentation
+name: Experimentation
+version: 0
+status: planned            # planned -> shadow -> active
+build_week: 9
+responsibility: Controlled simulations (background)
+routing_profile: experimentation.default   # configs/routing: primary route + at least two fallbacks
+prompt: experimentation/agent@v0
+allowed_tools: []  # filled from the product tool registry when the agent is built
+knowledge_collections: []
+memory_access: none
+production_writes: false
+max_delegation_depth: 3
+budget:
+  max_model_calls_per_task: 8
+  max_context_tokens: 12000
+evaluation_profile: benchmarks/safety

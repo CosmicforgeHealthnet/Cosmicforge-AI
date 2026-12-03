@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+!.env.example
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+.idea/
+.vscode/
+.DS_Store
+# model weights and datasets live in object storage, never in Git
+*.safetensors
+*.gguf
+*.bin
+*.parquet
+mlruns/
+models/

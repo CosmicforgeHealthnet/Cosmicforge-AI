@@ -1,0 +1,10 @@
+# Staging: product staging APIs, sandbox payments and broker sandbox. Secrets from Infisical.
+services:
+  api:
+    restart: unless-stopped
+    environment:
+      APP_ENV: staging
+  worker:
+    restart: unless-stopped
+    environment:
+      APP_ENV: staging

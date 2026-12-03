@@ -1,0 +1,57 @@
+# Base services. Combine with docker-compose.dev.yml, .staging.yml or .prod.yml.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: cosmicforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cosmicforge}
+      POSTGRES_DB: cosmicforge_ai
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cosmicforge -d cosmicforge_ai"]
+      interval: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://cosmicforge:${POSTGRES_PASSWORD:-cosmicforge}@postgres:5432/cosmicforge_ai
+      VALKEY_URL: redis://valkey:6379/0
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+
+  worker:
+    build: .
+    command: ["python", "-m", "cosmicforge_ai.workers.dbos_app"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://cosmicforge:${POSTGRES_PASSWORD:-cosmicforge}@postgres:5432/cosmicforge_ai
+      VALKEY_URL: redis://valkey:6379/0
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+
+  cpu-models:
+    # Small open-source models on the CPU (intent, language detection, classification).
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8080"]
+    volumes:
+      - ./models:/models:ro
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 3g }
+    profiles: ["models"]
+
+volumes:
+  postgres-data:

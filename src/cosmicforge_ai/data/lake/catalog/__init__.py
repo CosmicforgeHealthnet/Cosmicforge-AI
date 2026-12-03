@@ -1,0 +1,1 @@
+"""Lake_objects metadata"""
