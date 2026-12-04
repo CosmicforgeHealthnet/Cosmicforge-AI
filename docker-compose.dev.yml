@@ -1,9 +1,9 @@
 # Local development: expose ports, add object storage and AI tracing.
 services:
   postgres:
-    ports: ["5432:5432"]
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
   valkey:
-    ports: ["6379:6379"]
+    ports: ["${VALKEY_PORT:-6379}:6379"]
   api:
     ports: ["8000:8000"]
     command: ["uvicorn", "cosmicforge_ai.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

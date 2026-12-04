@@ -20,4 +20,4 @@ build/
 *.bin
 *.parquet
 mlruns/
-models/
+/models/

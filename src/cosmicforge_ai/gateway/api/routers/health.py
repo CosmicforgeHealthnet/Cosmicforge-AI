@@ -1,11 +1,12 @@
 """Liveness and readiness endpoints.
 
-Readiness grows with the platform: database, Valkey and model-route availability
-checks are added as those components are built (weeks 1–2).
+Readiness grows with the platform: model-route availability is added when that
+component is built (weeks 1–2).
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response, status
 
+from cosmicforge_ai.observability.health import check_dependencies
 from cosmicforge_ai.shared.config.settings import get_settings
 
 router = APIRouter(prefix="/health", tags=["health"])
@@ -18,9 +19,13 @@ async def live() -> dict[str, str]:
 
 
 @router.get("/ready")
-async def ready() -> dict[str, object]:
-    checks: dict[str, str] = {}
+async def ready(request: Request, response: Response) -> dict[str, object]:
+    """503 until the database and Valkey both answer."""
+    results = await check_dependencies(request.app.state.engine, request.app.state.valkey)
+    ok = all(results.values())
+    if not ok:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return {
-        "status": "ok" if all(v == "ok" for v in checks.values()) else "degraded",
-        "checks": checks,
+        "status": "ok" if ok else "degraded",
+        "checks": {name: "ok" if passed else "unavailable" for name, passed in results.items()},
     }

@@ -10,3 +10,7 @@ All notable changes to this project are recorded here.
 - FastAPI application factory with liveness and readiness endpoints.
 - Configuration for all 24 agents (status: planned).
 - Master PDR v3.0 and Development Specification v2.0 in `docs/requirements/`.
+- API startup: database and Valkey connections, readiness checks, request ids and JSON logs.
+
+### Fixed
+- `models/` in `.gitignore` also excluded the `models` source packages and `configs/models/`.
