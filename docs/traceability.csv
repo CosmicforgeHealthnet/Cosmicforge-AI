@@ -1,1 +1,5 @@
 requirement_id,source,section,description,module,package,tests,evidence,status
+C02-SESSIONS-MESSAGES,PDR v3.0,C02,One plain-language message per request; the assistant answers with the user's own tools,C02,gateway/sessions; gateway/api/routers/sessions.py,tests/integration/test_assistant_api.py,contracts/openapi/openapi.json,implemented (dev)
+C01-TOOL-PLANNING,PDR v3.0,C01,Model proposes tool calls; reads run; writes only become confirmation cards; call budget,C01,core/intelligence,tests/unit/test_assistant_planner.py,,implemented (dev)
+C05-MODEL-FAILOVER,PDR v3.0,C05,Primary model route plus fallbacks on different providers with cool-down,C05,models/gateway; models/providers/base.py; models/failover; models/router,tests/unit/test_model_routes.py,,implemented (dev; benchmark gate pending)
+POLICY-MODEL-CONTEXT,PDR v3.0,9.1,policy.allowed() before tool output enters a model's context; health/E2EE/secrets never,policy,policy,tests/unit/test_policy.py,,implemented (dev)

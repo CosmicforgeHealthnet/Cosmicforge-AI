@@ -1,7 +1,4 @@
-"""/v1/confirmations/{card_id}: view, confirm or cancel a confirmation card.
-
-These move under ``/v1/sessions/{id}/confirmations/{card_id}`` once sessions exist.
-"""
+"""/v1/confirmations/{card_id}: view, confirm or cancel a confirmation card."""
 
 from fastapi import APIRouter, Path, Request
 
@@ -12,13 +9,16 @@ from cosmicforge_ai.tools.confirmations import ConfirmationCard
 
 router = APIRouter(prefix="/v1/confirmations", tags=["confirmations"])
 
-CardId = Path(description="The `card_id` returned by a tool's `/prepare` endpoint.")
+CardId = Path(
+    description="The `card_id` from the assistant's `cards`, or from a tool's `/prepare` endpoint."
+)
 
 
 @router.get(
     "/{card_id}",
     summary="Get a card and, once confirmed, the result of its action",
     response_model=ConfirmationCard,
+    operation_id="get_card",
     responses=COMMON_ERRORS,
 )
 async def get_card(
@@ -35,6 +35,7 @@ async def get_card(
     "/{card_id}/confirm",
     summary="The user confirms: carry out the action exactly once",
     response_model=ConfirmationCard,
+    operation_id="confirm_card",
     responses=COMMON_ERRORS,
 )
 async def confirm_card(
@@ -63,6 +64,7 @@ async def confirm_card(
     "/{card_id}/cancel",
     summary="The user declines: the card can no longer be confirmed",
     response_model=ConfirmationCard,
+    operation_id="cancel_card",
     responses=COMMON_ERRORS,
 )
 async def cancel_card(

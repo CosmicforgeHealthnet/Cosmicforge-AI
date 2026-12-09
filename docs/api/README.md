@@ -1,7 +1,7 @@
 # CosmicForge AI API — guide for product apps
 
-How a product app (Karryam first) uses the CosmicForge AI API. The full reference is
-generated from the code:
+How a product app (Karryam first) uses the CosmicForge AI API. The app sends what the
+user typed; the assistant does the rest. The full reference is generated from the code:
 
 - Interactive docs (Swagger UI): `GET /docs` on any non-production deployment
 - ReDoc: `GET /redoc`
@@ -28,59 +28,57 @@ which the app already refreshes for its own calls.
 | `401 ACCOUNT_INACTIVE` | The account is not active in Karryam |
 | `503 PRODUCT_UNAVAILABLE` | KarryGo could not be reached; hide the assistant |
 
-## 2. See what the user can do
+## 2. Talk to the assistant
 
 ```http
-GET /v1/tools
+POST /v1/sessions                              -> {"session_id": "…", "created_at": "…"}
+POST /v1/sessions/{session_id}/messages        {"message": "How much to move a fridge from Ikeja City Mall to Lekki?"}
+GET  /v1/sessions/{session_id}/messages        -> the conversation so far
 ```
 
-Returns each tool with its endpoint, whether it changes anything (`kind`), its
-confirmation level and its input schema. Tools that are switched off are not listed.
+Keep one `session_id` per conversation so follow-ups ("ok, book it", "cancel that one")
+work. The message reply:
 
-| Tool | Endpoint | Changes something? |
-|---|---|---|
-| Find a place | `POST /v1/tools/karryam.places.search` | No |
-| Exact place + coordinates | `POST /v1/tools/karryam.places.resolve` | No |
-| Trucks online? | `POST /v1/tools/karryam.hauling.check_availability` | No |
-| Fare | `POST /v1/tools/karryam.hauling.estimate_fare` | No |
-| Recent bookings | `POST /v1/tools/karryam.hauling.list_bookings` | No |
-| One booking | `POST /v1/tools/karryam.hauling.get_booking` | No |
-| Driver location | `POST /v1/tools/karryam.hauling.get_driver_location` | No |
-| Wallet balance | `POST /v1/tools/karryam.wallet.get_balance` | No |
-| My complaints | `POST /v1/tools/karryam.support.list_complaints` | No |
-| **Book a truck** | `POST /v1/tools/karryam.hauling.book_truck/prepare` | Yes, after confirmation |
-| **Cancel a booking** | `POST /v1/tools/karryam.hauling.cancel_booking/prepare` | Yes, after confirmation |
-| **Report a problem** | `POST /v1/tools/karryam.support.report_problem/prepare` | Yes, after confirmation |
-
-Place search needs `GOOGLE_MAPS_API_KEY` on the platform; without it those two tools
-answer `503 TOOL_UNAVAILABLE`.
-
-## 3. Book a truck (every write works this way)
-
-### a. Find the places
-
-```http
-POST /v1/tools/karryam.places.search      {"query": "Ikeja City Mall", "session_token": "s-1"}
-POST /v1/tools/karryam.places.resolve     {"place_id": "<chosen>", "session_token": "s-1"}
-```
-
-Show the suggestions and let the user pick; never guess coordinates.
-
-### b. Prepare — nothing is booked yet
-
-```http
-POST /v1/tools/karryam.hauling.book_truck/prepare
+```json
 {
-  "pickup":  {"address": "Ikeja City Mall, Lagos", "lat": 6.6136, "lng": 3.3576},
-  "dropoff": {"address": "Lekki Phase 1, Lagos",   "lat": 6.4474, "lng": 3.4723},
-  "cargo_weight_kg": 1200,
-  "helper_count": 2,
-  "payment_method": "wallet"
+  "session_id": "…",
+  "reply": "A truck from Ikeja City Mall to Lekki Phase 1 costs ₦9,500. Shall I book it?",
+  "tool_calls": [
+    {"tool": "karryam.places.search", "status": "ok", "error_code": null},
+    {"tool": "karryam.hauling.estimate_fare", "status": "ok", "error_code": null}
+  ],
+  "cards": []
 }
 ```
 
-The platform checks live with KarryGo that trucks are online, gets the fare, and (for
-wallet payment) checks the balance. It answers `201` with a **confirmation card**:
+Show `reply`. `tool_calls` says what the assistant looked up (for a "checking your
+wallet…" indicator or support logs); it never contains the data itself.
+
+What the user can ask for today:
+
+| Ask | Changes something? |
+|---|---|
+| Find a place, trucks online, a fare | No |
+| Recent bookings, one booking's status, driver location | No |
+| Wallet balance, my complaints | No |
+| **Book a truck** | Yes, after the user confirms a card |
+| **Cancel a booking** | Yes, after the user confirms a card |
+| **Report a problem** | Yes, after the user confirms a card |
+
+Address lookup needs `GOOGLE_MAPS_API_KEY` on the platform; without it the assistant
+says it can't look up addresses, so fares and bookings aren't possible.
+
+| Response | Meaning |
+|---|---|
+| `404 SESSION_NOT_FOUND` | Not this user's conversation: start a new one |
+| `409 SESSION_BUSY` | The previous message is still being answered: wait, then send |
+| `503 ASSISTANT_NOT_CONFIGURED`, `ASSISTANT_UNAVAILABLE` | No model is reachable. Nothing was saved; let the user retry |
+
+## 3. When the assistant prepares an action
+
+Nothing is ever booked, cancelled or filed straight from a message. The assistant
+checks the live facts with KarryGo (trucks online, the fare, the wallet balance) and
+returns a **confirmation card** in `cards`:
 
 ```json
 {
@@ -103,16 +101,11 @@ wallet payment) checks the balance. It answers `201` with a **confirmation card*
 }
 ```
 
-Show every line exactly as given. Possible refusals:
+Show every line exactly as given, with Confirm and Cancel buttons. If KarryGo refuses
+(no trucks online, wallet too low, above ₦20,000 for one action) there is no card and
+`reply` explains why.
 
-| Code | When |
-|---|---|
-| `503 UNAVAILABLE` | No trucks online |
-| `409 INSUFFICIENT_FUNDS` | Wallet balance below the fare (offer cash, or top up in the app) |
-| `403 REAUTHENTICATION_REQUIRED` | Above ₦20,000 for one action: complete it in the app |
-| `422` | Invalid input (for example `payment_method: "card"`) |
-
-### c. Confirm or cancel
+### Confirm or cancel
 
 ```http
 POST /v1/confirmations/{card_id}/confirm
@@ -121,7 +114,7 @@ POST /v1/confirmations/{card_id}/cancel
 
 Confirm re-checks the facts. If the price or details changed it returns
 `409 CARD_CHANGED` with the new card in `detail.data.card` — show that one instead.
-Otherwise it books once and returns the card with an `execution`:
+Otherwise it acts once and returns the card with an `execution`:
 
 | `execution.status` | What to show |
 |---|---|
@@ -129,14 +122,8 @@ Otherwise it books once and returns the card with an `execution`:
 | `failed` | `execution.message` (from Karryam, safe to show) |
 | `unknown` | "Sent, checking…" — **don't repeat it**; poll `GET /v1/confirmations/{card_id}` |
 
-Tapping confirm twice, or retrying after a dropped connection, is safe: the booking is
-made once. The card id is sent to KarryGo as the `Idempotency-Key`.
-
-### d. Follow the booking
-
-`karryam.hauling.get_booking` returns `status`, a ready-to-show `status_label` ("Driver on
-the way to pickup") and `finished`. `get_driver_location` returns the live position once a
-driver is assigned. Karryam's own push notifications keep working as before.
+Tapping confirm twice, or retrying after a dropped connection, is safe: the action
+happens once. The card id is sent to KarryGo as the `Idempotency-Key`.
 
 ## 4. Rules the platform enforces
 
@@ -145,7 +132,7 @@ driver is assigned. Karryam's own push notifications keep working as before.
 - Card payments and scheduled trips are not offered (they need the app's checkout, and
   KarryGo dispatches immediately even when a time is set).
 - Emergencies are never filed through the assistant; the app's SOS button stays separate.
-- A user only ever sees their own bookings, cards and complaints.
+- A user only ever sees their own conversations, bookings, cards and complaints.
 
 ## 5. Errors
 
@@ -155,13 +142,14 @@ All errors share one shape; `message` can be shown to the user as it is:
 {"detail": {"code": "CARD_EXPIRED", "message": "This confirmation expired. Please ask again for a fresh one.", "data": null}}
 ```
 
-Errors that come from Karryam include `data.product` and `data.product_request_id`
-(KarryGo's `X-Request-ID`) for tracing.
+Invalid requests are `422 VALIDATION_FAILED` with each field in `data.errors`. Errors
+that come from Karryam include `data.product` and `data.product_request_id` (KarryGo's
+`X-Request-ID`) for tracing.
 
 ## 6. Run it locally against KarryGo
 
 ```bash
-cp .env.example .env          # point KARRYAM_*_URL at the KarryGo services
+cp .env.example .env          # set GROQ_API_KEY; point KARRYAM_*_URL at the KarryGo services
 uv run alembic upgrade head
 uv run uvicorn cosmicforge_ai.main:app --reload --reload-dir src
 # open http://127.0.0.1:8000/docs, press Authorize, paste a KarryGo customer token

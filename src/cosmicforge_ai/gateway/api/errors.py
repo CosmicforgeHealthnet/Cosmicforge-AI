@@ -1,6 +1,7 @@
 """Turns platform and product errors into the one API error format (``ErrorResponse``)."""
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from cosmicforge_ai.products.framework.errors import ErrorCode, ProductError
@@ -27,11 +28,31 @@ COMMON_ERRORS: dict[int | str, dict[str, object]] = {
     403: {"model": ErrorResponse, "description": "Not allowed, or over a spending limit."},
     404: {"model": ErrorResponse, "description": "Not found for this user."},
     409: {"model": ErrorResponse, "description": "Conflicts with the current state."},
+    422: {
+        "model": ErrorResponse,
+        "description": "The request is invalid (`VALIDATION_FAILED`); "
+        "`data.errors` lists each field.",
+    },
     503: {"model": ErrorResponse, "description": "The product or tool is unavailable."},
 }
 
 
 def register(app: FastAPI) -> None:
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # Same shape as every other error. The submitted values are not echoed back.
+        errors = [
+            {"location": list(e.get("loc", ())), "message": e.get("msg", ""), "type": e.get("type")}
+            for e in exc.errors()
+        ]
+        detail = ErrorDetail(
+            code="VALIDATION_FAILED",
+            message="Some of the details are missing or invalid.",
+            data={"errors": errors},
+        )
+        body = ErrorResponse(detail=detail)
+        return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
+
     @app.exception_handler(PlatformError)
     async def platform_error(_: Request, exc: PlatformError) -> JSONResponse:
         body = ErrorResponse(detail=exc.detail())

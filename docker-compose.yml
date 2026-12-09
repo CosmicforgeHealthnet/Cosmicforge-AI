@@ -31,21 +31,12 @@ services:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
 
-  worker:
-    build: .
-    command: ["python", "-m", "cosmicforge_ai.workers.dbos_app"]
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+asyncpg://cosmicforge:${POSTGRES_PASSWORD:-cosmicforge}@postgres:5432/cosmicforge_ai
-      VALKEY_URL: redis://valkey:6379/0
-    depends_on:
-      postgres: { condition: service_healthy }
-      valkey: { condition: service_healthy }
-
   cpu-models:
-    # Small open-source models on the CPU (intent, language detection, classification).
+    # A small open model on the CPU (for example Qwen3-4B as GGUF in ./models/model.gguf):
+    # the assistant's fallback model route. Set CPU_MODEL_BASE_URL=http://localhost:8080/v1.
+    # --jinja turns on the model's chat template, which tool calling needs.
     image: ghcr.io/ggml-org/llama.cpp:server
-    command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8080"]
+    command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8080", "--jinja"]
     volumes:
       - ./models:/models:ro
     deploy:

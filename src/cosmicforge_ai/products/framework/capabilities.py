@@ -1,1 +1,0 @@
-"""Per-role capability inventory"""

@@ -18,37 +18,40 @@ CosmicForge AI is the central artificial intelligence platform for the CosmicFor
 
 ## Repository layout
 
-```
-src/cosmicforge_ai/   runtime code: gateway, core, agents, models, tools, products,
-                      markets, trading, identity, security, policy, data, knowledge,
-                      memory, learning, automation, analytics, administration, …
-contracts/            generated OpenAPI, event and card schemas, tool manifests
-configs/              agents (YAML), models, routing, providers, products, policy, budgets
-benchmarks/           evaluation and safety suites
-tests/                unit, state machine, integration, contracts, security, resilience, …
-sdks/                 client SDKs that products embed
-migrations/           Alembic database migrations
-deployments/          Docker, Compose, Nginx, Terraform, environments
-monitoring/           Prometheus, Grafana, Loki, OpenTelemetry, Langfuse, DCGM
-scripts/              operator scripts: bootstrap, database, backup, GPU, data, release
-docs/                 requirements, architecture, ADRs, runbooks, traceability
-```
+Only folders with working code exist. [`docs/architecture/REPO_STRUCTURE.md`](docs/architecture/REPO_STRUCTURE.md)
+is the target layout; each folder is created when its work starts.
 
-Each folder carries a short description of its purpose and the delivery weeks in which it is built. Folders for work planned after week 16 (new product onboarding, live meeting assistance, telephony, distillation and reinforcement learning, video, knowledge graph, Go and Rust SDKs, Kubernetes) are added when that work starts.
+```
+src/cosmicforge_ai/
+  gateway/            the HTTP API: /v1/sessions (the assistant), /v1/confirmations, /health
+  core/intelligence/  understanding and the tool-calling loop (the model proposes, code decides)
+  models/             model gateway, routes (Groq, llama.cpp, OpenRouter) and failover
+  tools/              tool registry, confirmation cards, verified execution
+  products/karryam/   thin adapters to the KarryGo services
+  security/  policy/  authentication, spending limits, what data may go where
+  prompts/            versioned assistant prompts
+  database/  shared/  infrastructure/  observability/  research/
+configs/agents/       agent configuration (Karryam)
+contracts/openapi/    the generated API contract (CI checks it is current)
+migrations/           Alembic database migrations
+tests/                unit, integration and contract tests
+docs/                 API guide, architecture, ADRs, requirements, traceability
+```
 
 ## Getting started
 
 Requirements: Docker with Compose, and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-cp .env.example .env
+cp .env.example .env   # then set GROQ_API_KEY (free key: console.groq.com)
 make install        # uv sync
 make up             # PostgreSQL (pgvector) and Valkey
 make run            # API on http://localhost:8000
 make test
 ```
 
-`GET /health/live` returns the application status. API documentation is served at `/docs`.
+`GET /health/live` returns the application status. API documentation is served at `/docs`;
+the guide for product apps is [`docs/api/README.md`](docs/api/README.md).
 
 ## Delivery plan
 

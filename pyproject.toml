@@ -16,23 +16,7 @@ dependencies = [
     "alembic>=1.13",
     "httpx>=0.27",
     "redis>=5.0",          # client library used for Valkey
-    "structlog>=24.1",
-    "orjson>=3.10",
-    "pyjwt>=2.9",
-    "cryptography>=43",
-    "python-multipart>=0.0.9",
 ]
-
-[project.optional-dependencies]
-# Installed in the api/worker images as each workstream starts (see docs/requirements).
-workflows = ["dbos>=1.0"]
-intelligence = ["pydantic-ai>=0.4", "litellm>=1.50", "langfuse>=2.50"]
-persistence = ["pgvector>=0.3"]
-knowledge = ["pymupdf>=1.24", "trafilatura>=1.12"]
-analytics = ["polars>=1.0", "pandas>=2.2", "numpy>=1.26", "scikit-learn>=1.5", "statsmodels>=0.14"]
-research = ["scrapy>=2.11", "playwright>=1.45"]
-# GPU inference, training and the trading engine have their own images and lock files:
-# deployments/docker/inference, deployments/docker/trainer, deployments/docker/trading-engine.
 
 [dependency-groups]
 dev = [
@@ -41,10 +25,7 @@ dev = [
     "pytest-cov>=5.0",
     "ruff>=0.6",
     "pyright>=1.1.380",
-    "hypothesis>=6.112",
     "pre-commit>=3.8",
-    "pip-audit>=2.7",
-    "locust>=2.31",
 ]
 
 [build-system]

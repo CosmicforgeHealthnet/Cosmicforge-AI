@@ -1,5 +1,4 @@
 # `prompts/`
 
-Versioned prompt files, e.g. karryam/agent@v7.md
-
-Built in weeks 1–2 (foundation).
+Versioned prompt files, one per product and version. `karryam/agent@v0.md` is the Karryam
+assistant; `core/intelligence/context.py` says which version each product uses.

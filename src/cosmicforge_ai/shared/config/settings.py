@@ -18,13 +18,18 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://cosmicforge:cosmicforge@localhost:5432/cosmicforge_ai"
     valkey_url: str = "redis://localhost:6379/0"
 
-    model_routing_profile: str = "default"
+    model_timeout_seconds: float = 30.0
+    # Model routes (models/router). A route is used only when configured.
+    # Primary: Groq (free tier for development; real user data needs a paid no-training plan).
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    # Fallback: our own llama.cpp server, OpenAI-compatible, e.g. http://localhost:8080/v1
     cpu_model_base_url: str | None = None
-    inference_base_url: str | None = None
-    langfuse_host: str | None = None
-
-    object_storage_endpoint: str | None = None
-    object_storage_bucket: str | None = None
+    cpu_model_api_key: SecretStr | None = None
+    cpu_model_name: str = "qwen3-4b"
+    # Third route: OpenRouter. Pick a model that supports tool calling.
+    openrouter_api_key: SecretStr | None = None
+    openrouter_model: str | None = None
 
     # Karryam backend (KarryGo services). Defaults match KarryGo's local ports.
     karryam_customer_url: str = "http://localhost:8101/api/v1/customer"
@@ -40,9 +45,6 @@ class Settings(BaseSettings):
     confirmation_ttl_seconds: int = 300
     assistant_action_limit_minor: int = 2_000_000  # ₦20,000 per action without reauthentication
     assistant_daily_limit_minor: int = 5_000_000  # ₦50,000 per user per day
-
-    trading_engine_url: str | None = None
-    otel_exporter_otlp_endpoint: str | None = None
 
 
 @lru_cache

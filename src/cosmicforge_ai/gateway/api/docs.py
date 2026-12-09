@@ -16,20 +16,22 @@ Send two headers on every request (use **Authorize** above to set them here):
 The platform checks the token with the product (Karryam: `GET /api/v1/customer/me`) on each
 request. KarryGo access tokens last 15 minutes; send the app's latest token every time.
 
-## Reading
+## Talking to the assistant (one prompt for everything)
 
-`POST /v1/tools/{tool}` runs a read tool and returns live data from the product. Use
-`GET /v1/tools` to see which tools the signed-in user can use.
+1. `POST /v1/sessions` starts a conversation and returns a `session_id`.
+2. `POST /v1/sessions/{session_id}/messages` with `{"message": "..."}`, for example
+   *"How much to move a fridge from Ikeja City Mall to Lekki?"* or *"Cancel my last
+   booking"*. The assistant reads live data from the product and answers in `reply`.
+3. `GET /v1/sessions/{session_id}/messages` returns the conversation so far.
 
-## Doing something (book, cancel, report)
+## When the assistant prepares an action (book, cancel, report)
 
-Nothing changes in a product without the user's explicit confirmation:
+Nothing changes in a product without the user's explicit confirmation. The reply's
+`cards` holds each prepared action: the exact details, amount and expiry (5 minutes).
 
-1. `POST /v1/tools/{tool}/prepare` reads live facts (price, availability, wallet balance)
-   and returns a **confirmation card** — the exact action, amount and expiry (5 minutes).
-2. Show the card. If the user agrees: `POST /v1/confirmations/{card_id}/confirm`.
+1. Show the card. If the user agrees: `POST /v1/confirmations/{card_id}/confirm`.
    If not: `POST /v1/confirmations/{card_id}/cancel`.
-3. The confirm response holds `execution.status`:
+2. The confirm response holds `execution.status`:
    - `succeeded` — the product confirmed it; `execution.reference` is the booking/complaint id.
    - `failed` — the product refused; `execution.message` says why.
    - `unknown` — sent, but not yet confirmed. **Do not repeat it.** Poll
@@ -49,11 +51,7 @@ shown to the user as it is.
 """
 
 TAGS = [
-    {"name": "tools", "description": "What the signed-in user can do."},
-    {"name": "karryam: places", "description": "Turn typed addresses into exact places."},
-    {"name": "karryam: hauling", "description": "Truck availability, fares, bookings."},
-    {"name": "karryam: wallet", "description": "Wallet balance (read only)."},
-    {"name": "karryam: support", "description": "Complaints and problem reports."},
-    {"name": "confirmations", "description": "Confirm or cancel a prepared action."},
+    {"name": "assistant", "description": "One message in plain language; the AI does the rest."},
+    {"name": "confirmations", "description": "Confirm or cancel an action the assistant prepared."},
     {"name": "health", "description": "Liveness and readiness."},
 ]

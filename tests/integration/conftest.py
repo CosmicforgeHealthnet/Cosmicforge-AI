@@ -19,7 +19,9 @@ async def clear_tables() -> None:
     assert TEST_DATABASE_URL
     engine = create_async_engine(TEST_DATABASE_URL)
     async with engine.begin() as connection:
-        await connection.execute(text("TRUNCATE confirmations, tool_executions"))
+        await connection.execute(
+            text("TRUNCATE confirmations, tool_executions, assistant_messages, assistant_sessions")
+        )
     await engine.dispose()
 
 

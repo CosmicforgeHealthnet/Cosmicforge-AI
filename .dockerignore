@@ -6,7 +6,5 @@ __pycache__
 .env
 docs
 tests
-benchmarks
-sdks
 *.md
 !README.md

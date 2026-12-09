@@ -1,6 +1,6 @@
 # Engineering rules for CosmicForge AI
 
-These rules apply to every contributor and every AI coding assistant working in this repository. The full specification is in `docs/requirements/`; the repository map is `docs/architecture/REPO_STRUCTURE.md`.
+These rules apply to every contributor and every AI coding assistant working in this repository. The full specification is in `docs/requirements/`; the repository map is `docs/architecture/REPO_STRUCTURE.md`. That map is the target layout: a folder is created only when its work starts, so an owner below may not exist yet. When it doesn't, create it at the path given here, not somewhere else.
 
 ## What this repository is
 

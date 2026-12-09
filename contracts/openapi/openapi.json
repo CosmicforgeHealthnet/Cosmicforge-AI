@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CosmicForge AI",
-    "description": "\nThe CosmicForge AI platform API. Product apps (Karryam first) call it with the\nuser's own login; the platform then acts **as that user** in the product's backend.\n\n## Signing in\n\nSend two headers on every request (use **Authorize** above to set them here):\n\n| Header | Value |\n|---|---|\n| `Authorization` | `Bearer <the user's app login token>` (Karryam: KarryGo customer token) |\n| `X-CF-Product` | `karryam` |\n\nThe platform checks the token with the product (Karryam: `GET /api/v1/customer/me`) on each\nrequest. KarryGo access tokens last 15 minutes; send the app's latest token every time.\n\n## Reading\n\n`POST /v1/tools/{tool}` runs a read tool and returns live data from the product. Use\n`GET /v1/tools` to see which tools the signed-in user can use.\n\n## Doing something (book, cancel, report)\n\nNothing changes in a product without the user's explicit confirmation:\n\n1. `POST /v1/tools/{tool}/prepare` reads live facts (price, availability, wallet balance)\n   and returns a **confirmation card** — the exact action, amount and expiry (5 minutes).\n2. Show the card. If the user agrees: `POST /v1/confirmations/{card_id}/confirm`.\n   If not: `POST /v1/confirmations/{card_id}/cancel`.\n3. The confirm response holds `execution.status`:\n   - `succeeded` — the product confirmed it; `execution.reference` is the booking/complaint id.\n   - `failed` — the product refused; `execution.message` says why.\n   - `unknown` — sent, but not yet confirmed. **Do not repeat it.** Poll\n     `GET /v1/confirmations/{card_id}`; the platform checks with the product each time.\n\nConfirming the same card twice is safe: the action runs once.\n\n## Limits\n\nOne action may cost at most ₦20,000 and a user may spend ₦50,000 a day through the\nassistant. Larger payments need the PIN in the app (`403 REAUTHENTICATION_REQUIRED`).\n\n## Errors\n\nEvery error has the shape `{\"detail\": {\"code\", \"message\", \"data\"}}`. `message` can be\nshown to the user as it is.\n",
+    "description": "\nThe CosmicForge AI platform API. Product apps (Karryam first) call it with the\nuser's own login; the platform then acts **as that user** in the product's backend.\n\n## Signing in\n\nSend two headers on every request (use **Authorize** above to set them here):\n\n| Header | Value |\n|---|---|\n| `Authorization` | `Bearer <the user's app login token>` (Karryam: KarryGo customer token) |\n| `X-CF-Product` | `karryam` |\n\nThe platform checks the token with the product (Karryam: `GET /api/v1/customer/me`) on each\nrequest. KarryGo access tokens last 15 minutes; send the app's latest token every time.\n\n## Talking to the assistant (one prompt for everything)\n\n1. `POST /v1/sessions` starts a conversation and returns a `session_id`.\n2. `POST /v1/sessions/{session_id}/messages` with `{\"message\": \"...\"}`, for example\n   *\"How much to move a fridge from Ikeja City Mall to Lekki?\"* or *\"Cancel my last\n   booking\"*. The assistant reads live data from the product and answers in `reply`.\n3. `GET /v1/sessions/{session_id}/messages` returns the conversation so far.\n\n## When the assistant prepares an action (book, cancel, report)\n\nNothing changes in a product without the user's explicit confirmation. The reply's\n`cards` holds each prepared action: the exact details, amount and expiry (5 minutes).\n\n1. Show the card. If the user agrees: `POST /v1/confirmations/{card_id}/confirm`.\n   If not: `POST /v1/confirmations/{card_id}/cancel`.\n2. The confirm response holds `execution.status`:\n   - `succeeded` — the product confirmed it; `execution.reference` is the booking/complaint id.\n   - `failed` — the product refused; `execution.message` says why.\n   - `unknown` — sent, but not yet confirmed. **Do not repeat it.** Poll\n     `GET /v1/confirmations/{card_id}`; the platform checks with the product each time.\n\nConfirming the same card twice is safe: the action runs once.\n\n## Limits\n\nOne action may cost at most ₦20,000 and a user may spend ₦50,000 a day through the\nassistant. Larger payments need the PIN in the app (`403 REAUTHENTICATION_REQUIRED`).\n\n## Errors\n\nEvery error has the shape `{\"detail\": {\"code\", \"message\", \"data\"}}`. `message` can be\nshown to the user as it is.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -11,19 +11,15 @@
         "tags": [
           "health"
         ],
-        "summary": "Live",
-        "operationId": "live_health_live_get",
+        "summary": "Is the API process running?",
+        "operationId": "health_live",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "type": "object",
-                  "title": "Response Live Health Live Get"
+                  "$ref": "#/components/schemas/Liveness"
                 }
               }
             }
@@ -36,18 +32,242 @@
         "tags": [
           "health"
         ],
-        "summary": "Ready",
-        "description": "503 until the database and Valkey both answer.",
-        "operationId": "ready_health_ready_get",
+        "summary": "Can the API serve requests?",
+        "description": "`200` when the database and Valkey both answer, otherwise `503` with each check.",
+        "operationId": "health_ready",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Ready Health Ready Get"
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or Valkey is down.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Start a conversation",
+        "operationId": "create_session",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ProductToken": []
+          },
+          {
+            "Product": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/messages": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Send a message; the assistant answers and prepares any actions",
+        "description": "One message can ask for anything the user's app supports. Reads are answered\nstraight away. Bookings, cancellations and reports come back as **cards** the user\nmust confirm; the assistant never completes them on its own.",
+        "operationId": "send_message",
+        "security": [
+          {
+            "ProductToken": []
+          },
+          {
+            "Product": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The `session_id` returned by `POST /v1/sessions`.",
+              "title": "Session Id"
+            },
+            "description": "The `session_id` returned by `POST /v1/sessions`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such conversation for this user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`SESSION_BUSY`: the previous message is still being answered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`ASSISTANT_NOT_CONFIGURED` (no model route set up) or `ASSISTANT_UNAVAILABLE` (every model route failed). Nothing was saved; the user can send the message again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "The conversation so far",
+        "operationId": "list_messages",
+        "security": [
+          {
+            "ProductToken": []
+          },
+          {
+            "Product": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The `session_id` returned by `POST /v1/sessions`.",
+              "title": "Session Id"
+            },
+            "description": "The `session_id` returned by `POST /v1/sessions`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessage"
+                  },
+                  "title": "Response List Messages"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found for this user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -62,7 +282,7 @@
         ],
         "summary": "Get a card and, once confirmed, the result of its action",
         "description": "If the action's outcome was unclear (`execution.status` = `unknown`), each call asks the\nproduct again whether it happened, and updates the result when it finds out.",
-        "operationId": "get_card_v1_confirmations__card_id__get",
+        "operationId": "get_card",
         "security": [
           {
             "ProductToken": []
@@ -78,10 +298,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "The `card_id` returned by a tool's `/prepare` endpoint.",
+              "description": "The `card_id` from the assistant's `cards`, or from a tool's `/prepare` endpoint.",
               "title": "Card Id"
             },
-            "description": "The `card_id` returned by a tool's `/prepare` endpoint."
+            "description": "The `card_id` from the assistant's `cards`, or from a tool's `/prepare` endpoint."
           }
         ],
         "responses": {
@@ -135,8 +355,8 @@
               }
             }
           },
-          "503": {
-            "description": "The product or tool is unavailable.",
+          "422": {
+            "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
             "content": {
               "application/json": {
                 "schema": {
@@ -145,12 +365,12 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "503": {
+            "description": "The product or tool is unavailable.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -165,7 +385,7 @@
         ],
         "summary": "The user confirms: carry out the action exactly once",
         "description": "Safe to repeat: confirming the same card again returns the same result and never runs\nthe action twice.\n\nBefore acting, the live facts (price, availability, wallet balance, booking state) are read\nagain. If anything material changed, the card is voided and this returns **409\n`CARD_CHANGED`** with the replacement card in `detail.data.card` for the user to review.\n\nThe response's `execution.status` is `succeeded`, `failed`, or `unknown` (sent but not yet\nconfirmed by the product; poll `GET /v1/confirmations/{card_id}` and never repeat the action).",
-        "operationId": "confirm_card_v1_confirmations__card_id__confirm_post",
+        "operationId": "confirm_card",
         "security": [
           {
             "ProductToken": []
@@ -181,10 +401,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "The `card_id` returned by a tool's `/prepare` endpoint.",
+              "description": "The `card_id` from the assistant's `cards`, or from a tool's `/prepare` endpoint.",
               "title": "Card Id"
             },
-            "description": "The `card_id` returned by a tool's `/prepare` endpoint."
+            "description": "The `card_id` from the assistant's `cards`, or from a tool's `/prepare` endpoint."
           }
         ],
         "responses": {
@@ -238,8 +458,8 @@
               }
             }
           },
-          "503": {
-            "description": "The product or tool is unavailable.",
+          "422": {
+            "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
             "content": {
               "application/json": {
                 "schema": {
@@ -248,12 +468,12 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "503": {
+            "description": "The product or tool is unavailable.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -267,7 +487,7 @@
           "confirmations"
         ],
         "summary": "The user declines: the card can no longer be confirmed",
-        "operationId": "cancel_card_v1_confirmations__card_id__cancel_post",
+        "operationId": "cancel_card",
         "security": [
           {
             "ProductToken": []
@@ -283,10 +503,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "The `card_id` returned by a tool's `/prepare` endpoint.",
+              "description": "The `card_id` from the assistant's `cards`, or from a tool's `/prepare` endpoint.",
               "title": "Card Id"
             },
-            "description": "The `card_id` returned by a tool's `/prepare` endpoint."
+            "description": "The `card_id` from the assistant's `cards`, or from a tool's `/prepare` endpoint."
           }
         ],
         "responses": {
@@ -340,8 +560,8 @@
               }
             }
           },
-          "503": {
-            "description": "The product or tool is unavailable.",
+          "422": {
+            "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
             "content": {
               "application/json": {
                 "schema": {
@@ -350,1494 +570,56 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "503": {
+            "description": "The product or tool is unavailable.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           }
         }
       }
-    },
-    "/v1/tools": {
-      "get": {
-        "tags": [
-          "tools"
-        ],
-        "summary": "List the tools this user can use",
-        "description": "Only active tools of the user's own app, for the user's role.",
-        "operationId": "list_tools_v1_tools_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ToolInfo"
-                  },
-                  "type": "array",
-                  "title": "Response List Tools V1 Tools Get"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.places.search": {
-      "post": {
-        "tags": [
-          "karryam: places"
-        ],
-        "summary": "Find places in Nigeria matching what the user typed. Show the user the options.",
-        "description": "**Tool** `karryam.places.search` v1 · **roles** customer · **data class** `public`\n\n**Status:** `dependency_blocked` — calls return 503.",
-        "operationId": "karryam_places_search",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SearchPlacesInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlaceSuggestions"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.places.resolve": {
-      "post": {
-        "tags": [
-          "karryam: places"
-        ],
-        "summary": "Get the exact address and coordinates of the place the user picked.",
-        "description": "**Tool** `karryam.places.resolve` v1 · **roles** customer · **data class** `public`\n\n**Status:** `dependency_blocked` — calls return 503.",
-        "operationId": "karryam_places_resolve",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResolvePlaceInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Place"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.hauling.check_availability": {
-      "post": {
-        "tags": [
-          "karryam: hauling"
-        ],
-        "summary": "Check whether any trucks are online right now.",
-        "description": "**Tool** `karryam.hauling.check_availability` v1 · **roles** customer · **data class** `public_product`",
-        "operationId": "karryam_hauling_check_availability",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Availability"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.hauling.estimate_fare": {
-      "post": {
-        "tags": [
-          "karryam: hauling"
-        ],
-        "summary": "Get the exact truck fare for a trip. Coordinates must come from a place lookup.",
-        "description": "**Tool** `karryam.hauling.estimate_fare` v1 · **roles** customer · **data class** `public_product`",
-        "operationId": "karryam_hauling_estimate_fare",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EstimateFareInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FareEstimate"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.hauling.list_bookings": {
-      "post": {
-        "tags": [
-          "karryam: hauling"
-        ],
-        "summary": "List the customer's most recent truck bookings, newest first.",
-        "description": "**Tool** `karryam.hauling.list_bookings` v1 · **roles** customer · **data class** `personal_operational`",
-        "operationId": "karryam_hauling_list_bookings",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ListBookingsInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BookingList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.hauling.get_booking": {
-      "post": {
-        "tags": [
-          "karryam: hauling"
-        ],
-        "summary": "Get the current status and details of one of the customer's truck bookings.",
-        "description": "**Tool** `karryam.hauling.get_booking` v1 · **roles** customer · **data class** `personal_operational`",
-        "operationId": "karryam_hauling_get_booking",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BookingIdInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Booking"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.hauling.get_driver_location": {
-      "post": {
-        "tags": [
-          "karryam: hauling"
-        ],
-        "summary": "Get the live location of the driver assigned to a booking.",
-        "description": "**Tool** `karryam.hauling.get_driver_location` v1 · **roles** customer · **data class** `personal_operational`",
-        "operationId": "karryam_hauling_get_driver_location",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BookingIdInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DriverLocation"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.hauling.book_truck/prepare": {
-      "post": {
-        "tags": [
-          "karryam: hauling"
-        ],
-        "summary": "Book a truck. Prepares a confirmation card with the exact fare; the booking is made only when the user confirms it.",
-        "description": "**Tool** `karryam.hauling.book_truck` v1 · **roles** customer · **data class** `personal_operational`\n\nReturns a **confirmation card**; nothing happens yet. Show the card to the user, then call `POST /v1/confirmations/{card_id}/confirm` if they agree. Confirmation level `L2` · moves money (spending limits apply).",
-        "operationId": "karryam_hauling_book_truck_prepare",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateBookingInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConfirmationCard"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.hauling.cancel_booking/prepare": {
-      "post": {
-        "tags": [
-          "karryam: hauling"
-        ],
-        "summary": "Cancel one of the customer's truck bookings, after the user confirms it.",
-        "description": "**Tool** `karryam.hauling.cancel_booking` v1 · **roles** customer · **data class** `personal_operational`\n\nReturns a **confirmation card**; nothing happens yet. Show the card to the user, then call `POST /v1/confirmations/{card_id}/confirm` if they agree. Confirmation level `L2`.",
-        "operationId": "karryam_hauling_cancel_booking_prepare",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CancelBookingInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConfirmationCard"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.wallet.get_balance": {
-      "post": {
-        "tags": [
-          "karryam: wallet"
-        ],
-        "summary": "Get the customer's Karryam wallet balance.",
-        "description": "**Tool** `karryam.wallet.get_balance` v1 · **roles** customer · **data class** `financial`",
-        "operationId": "karryam_wallet_get_balance",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WalletBalance"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.support.list_complaints": {
-      "post": {
-        "tags": [
-          "karryam: support"
-        ],
-        "summary": "List the customer's support complaints and their status.",
-        "description": "**Tool** `karryam.support.list_complaints` v1 · **roles** customer · **data class** `personal_operational`",
-        "operationId": "karryam_support_list_complaints",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ListComplaintsInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ComplaintList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
-    },
-    "/v1/tools/karryam.support.report_problem/prepare": {
-      "post": {
-        "tags": [
-          "karryam: support"
-        ],
-        "summary": "File a support complaint after the user confirms it. Not for emergencies: point the user to the SOS button in the app instead.",
-        "description": "**Tool** `karryam.support.report_problem` v1 · **roles** customer · **data class** `personal_operational`\n\nReturns a **confirmation card**; nothing happens yet. Show the card to the user, then call `POST /v1/confirmations/{card_id}/confirm` if they agree. Confirmation level `L2`.",
-        "operationId": "karryam_support_report_problem_prepare",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReportProblemInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConfirmationCard"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired login.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed, or over a spending limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found for this user.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicts with the current state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The product or tool is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ProductToken": []
-          },
-          {
-            "Product": []
-          }
-        ]
-      }
     }
   },
   "components": {
     "schemas": {
-      "Availability": {
+      "AssistantReply": {
         "properties": {
-          "trucks_available": {
-            "type": "boolean",
-            "title": "Trucks Available"
-          },
-          "trucks_online": {
-            "type": "integer",
-            "title": "Trucks Online"
-          }
-        },
-        "type": "object",
-        "required": [
-          "trucks_available",
-          "trucks_online"
-        ],
-        "title": "Availability"
-      },
-      "Booking": {
-        "properties": {
-          "id": {
+          "session_id": {
             "type": "string",
-            "title": "Id"
+            "title": "Session Id"
           },
-          "status": {
+          "reply": {
             "type": "string",
-            "title": "Status"
+            "title": "Reply"
           },
-          "status_label": {
-            "type": "string",
-            "title": "Status Label"
-          },
-          "finished": {
-            "type": "boolean",
-            "title": "Finished"
-          },
-          "pickup_address": {
-            "type": "string",
-            "title": "Pickup Address"
-          },
-          "dropoff_address": {
-            "type": "string",
-            "title": "Dropoff Address"
-          },
-          "preferred_truck_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preferred Truck Type"
-          },
-          "cargo_weight_kg": {
-            "type": "integer",
-            "title": "Cargo Weight Kg"
-          },
-          "helper_count": {
-            "type": "integer",
-            "title": "Helper Count"
-          },
-          "fare": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Money"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "payment_method": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payment Method"
-          },
-          "payment_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payment Status"
-          },
-          "driver_assigned": {
-            "type": "boolean",
-            "title": "Driver Assigned"
-          },
-          "cancel_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cancel Reason"
-          },
-          "scheduled_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scheduled At"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "accepted_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Accepted At"
-          },
-          "picked_up_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Picked Up At"
-          },
-          "delivered_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Delivered At"
-          },
-          "completed_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed At"
-          },
-          "cancelled_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cancelled At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "status",
-          "status_label",
-          "finished",
-          "pickup_address",
-          "dropoff_address",
-          "preferred_truck_type",
-          "cargo_weight_kg",
-          "helper_count",
-          "fare",
-          "payment_method",
-          "payment_status",
-          "driver_assigned",
-          "cancel_reason",
-          "scheduled_at",
-          "created_at",
-          "accepted_at",
-          "picked_up_at",
-          "delivered_at",
-          "completed_at",
-          "cancelled_at"
-        ],
-        "title": "Booking"
-      },
-      "BookingIdInput": {
-        "properties": {
-          "booking_id": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Booking Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "booking_id"
-        ],
-        "title": "BookingIdInput"
-      },
-      "BookingList": {
-        "properties": {
-          "bookings": {
+          "tool_calls": {
             "items": {
-              "$ref": "#/components/schemas/Booking"
+              "$ref": "#/components/schemas/ToolCallRecord"
             },
             "type": "array",
-            "title": "Bookings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "bookings"
-        ],
-        "title": "BookingList"
-      },
-      "CancelBookingInput": {
-        "properties": {
-          "booking_id": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Booking Id"
+            "title": "Tool Calls"
           },
-          "reason": {
-            "type": "string",
-            "maxLength": 200,
-            "title": "Reason",
-            "default": "",
-            "examples": [
-              "Plans changed"
-            ]
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationCard"
+            },
+            "type": "array",
+            "title": "Cards",
+            "description": "Actions waiting for the user. Confirm with POST /v1/confirmations/{card_id}/confirm; nothing has happened yet."
           }
         },
         "type": "object",
         "required": [
-          "booking_id"
+          "session_id",
+          "reply",
+          "tool_calls",
+          "cards"
         ],
-        "title": "CancelBookingInput"
+        "title": "AssistantReply"
       },
       "CardLine": {
         "properties": {
@@ -1868,64 +650,15 @@
         ],
         "title": "CardStatus"
       },
-      "Complaint": {
+      "ChatMessage": {
         "properties": {
-          "id": {
+          "role": {
             "type": "string",
-            "title": "Id"
+            "title": "Role"
           },
-          "subject": {
+          "content": {
             "type": "string",
-            "title": "Subject"
-          },
-          "category": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category"
-          },
-          "service_type": {
-            "type": "string",
-            "title": "Service Type"
-          },
-          "booking_reference": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Booking Reference"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "status_label": {
-            "type": "string",
-            "title": "Status Label"
-          },
-          "resolution_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolution Note"
-          },
-          "unread_messages": {
-            "type": "integer",
-            "title": "Unread Messages"
+            "title": "Content"
           },
           "created_at": {
             "type": "string",
@@ -1935,34 +668,11 @@
         },
         "type": "object",
         "required": [
-          "id",
-          "subject",
-          "category",
-          "service_type",
-          "booking_reference",
-          "status",
-          "status_label",
-          "resolution_note",
-          "unread_messages",
+          "role",
+          "content",
           "created_at"
         ],
-        "title": "Complaint"
-      },
-      "ComplaintList": {
-        "properties": {
-          "complaints": {
-            "items": {
-              "$ref": "#/components/schemas/Complaint"
-            },
-            "type": "array",
-            "title": "Complaints"
-          }
-        },
-        "type": "object",
-        "required": [
-          "complaints"
-        ],
-        "title": "ComplaintList"
+        "title": "ChatMessage"
       },
       "ConfirmationCard": {
         "properties": {
@@ -2048,154 +758,6 @@
         ],
         "title": "ConfirmationLevel"
       },
-      "CreateBookingInput": {
-        "properties": {
-          "pickup": {
-            "$ref": "#/components/schemas/Stop"
-          },
-          "dropoff": {
-            "$ref": "#/components/schemas/Stop"
-          },
-          "cargo_weight_kg": {
-            "type": "integer",
-            "maximum": 60000.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Cargo Weight Kg",
-            "examples": [
-              1200
-            ]
-          },
-          "helper_count": {
-            "type": "integer",
-            "maximum": 10.0,
-            "minimum": 0.0,
-            "title": "Helper Count",
-            "default": 0,
-            "examples": [
-              2
-            ]
-          },
-          "preferred_truck_type": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Preferred Truck Type",
-            "default": "",
-            "examples": [
-              "flatbed"
-            ]
-          },
-          "cargo_description": {
-            "type": "string",
-            "maxLength": 500,
-            "title": "Cargo Description",
-            "default": "",
-            "examples": [
-              "Sofa and two beds"
-            ]
-          },
-          "receiver_name": {
-            "type": "string",
-            "maxLength": 100,
-            "title": "Receiver Name",
-            "default": ""
-          },
-          "receiver_phone": {
-            "type": "string",
-            "maxLength": 20,
-            "pattern": "^\\+?[0-9 ]*$",
-            "title": "Receiver Phone",
-            "default": ""
-          },
-          "package_content": {
-            "type": "string",
-            "maxLength": 200,
-            "title": "Package Content",
-            "default": ""
-          },
-          "package_size": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Package Size",
-            "default": ""
-          },
-          "is_fragile": {
-            "type": "boolean",
-            "title": "Is Fragile",
-            "default": false
-          },
-          "payment_method": {
-            "type": "string",
-            "enum": [
-              "wallet",
-              "cash"
-            ],
-            "title": "Payment Method",
-            "description": "Card payment needs the app's checkout screen and is not available here.",
-            "default": "wallet"
-          }
-        },
-        "type": "object",
-        "required": [
-          "pickup",
-          "dropoff",
-          "cargo_weight_kg"
-        ],
-        "title": "CreateBookingInput"
-      },
-      "DriverLocation": {
-        "properties": {
-          "booking_id": {
-            "type": "string",
-            "title": "Booking Id"
-          },
-          "available": {
-            "type": "boolean",
-            "title": "Available"
-          },
-          "lat": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lat"
-          },
-          "lng": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lng"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "booking_id",
-          "available",
-          "lat",
-          "lng",
-          "updated_at"
-        ],
-        "title": "DriverLocation"
-      },
       "ErrorDetail": {
         "properties": {
           "code": {
@@ -2237,58 +799,6 @@
           "detail"
         ],
         "title": "ErrorResponse"
-      },
-      "EstimateFareInput": {
-        "properties": {
-          "pickup_lat": {
-            "type": "number",
-            "maximum": 90.0,
-            "minimum": -90.0,
-            "title": "Pickup Lat"
-          },
-          "pickup_lng": {
-            "type": "number",
-            "maximum": 180.0,
-            "minimum": -180.0,
-            "title": "Pickup Lng"
-          },
-          "dropoff_lat": {
-            "type": "number",
-            "maximum": 90.0,
-            "minimum": -90.0,
-            "title": "Dropoff Lat"
-          },
-          "dropoff_lng": {
-            "type": "number",
-            "maximum": 180.0,
-            "minimum": -180.0,
-            "title": "Dropoff Lng"
-          },
-          "cargo_weight_kg": {
-            "type": "integer",
-            "maximum": 60000.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Cargo Weight Kg",
-            "description": "Cargo weight in kilograms."
-          },
-          "helper_count": {
-            "type": "integer",
-            "maximum": 10.0,
-            "minimum": 0.0,
-            "title": "Helper Count",
-            "description": "Loaders needed.",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "required": [
-          "pickup_lat",
-          "pickup_lng",
-          "dropoff_lat",
-          "dropoff_lng",
-          "cargo_weight_kg"
-        ],
-        "title": "EstimateFareInput"
       },
       "ExecutionStatus": {
         "type": "string",
@@ -2387,90 +897,28 @@
         ],
         "title": "ExecutionView"
       },
-      "FareBreakdown": {
+      "Liveness": {
         "properties": {
-          "base_fare": {
-            "$ref": "#/components/schemas/Money"
+          "status": {
+            "type": "string",
+            "title": "Status"
           },
-          "distance_charge": {
-            "$ref": "#/components/schemas/Money"
+          "service": {
+            "type": "string",
+            "title": "Service"
           },
-          "weight_surcharge": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "helper_fee": {
-            "$ref": "#/components/schemas/Money"
+          "version": {
+            "type": "string",
+            "title": "Version"
           }
         },
         "type": "object",
         "required": [
-          "base_fare",
-          "distance_charge",
-          "weight_surcharge",
-          "helper_fee"
+          "status",
+          "service",
+          "version"
         ],
-        "title": "FareBreakdown"
-      },
-      "FareEstimate": {
-        "properties": {
-          "distance_km": {
-            "type": "number",
-            "title": "Distance Km"
-          },
-          "fare": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "breakdown": {
-            "$ref": "#/components/schemas/FareBreakdown"
-          }
-        },
-        "type": "object",
-        "required": [
-          "distance_km",
-          "fare",
-          "breakdown"
-        ],
-        "title": "FareEstimate"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
-      "ListBookingsInput": {
-        "properties": {
-          "limit": {
-            "type": "integer",
-            "maximum": 20.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "description": "How many recent bookings to return.",
-            "default": 5
-          }
-        },
-        "type": "object",
-        "title": "ListBookingsInput"
-      },
-      "ListComplaintsInput": {
-        "properties": {
-          "limit": {
-            "type": "integer",
-            "maximum": 20.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "default": 5
-          }
-        },
-        "type": "object",
-        "title": "ListComplaintsInput"
+        "title": "Liveness"
       },
       "Money": {
         "properties": {
@@ -2496,362 +944,100 @@
         "title": "Money",
         "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money."
       },
-      "Place": {
+      "Readiness": {
         "properties": {
-          "place_id": {
+          "status": {
             "type": "string",
-            "title": "Place Id"
+            "title": "Status"
           },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "address": {
-            "type": "string",
-            "title": "Address"
-          },
-          "lat": {
-            "type": "number",
-            "title": "Lat"
-          },
-          "lng": {
-            "type": "number",
-            "title": "Lng"
-          }
-        },
-        "type": "object",
-        "required": [
-          "place_id",
-          "name",
-          "address",
-          "lat",
-          "lng"
-        ],
-        "title": "Place"
-      },
-      "PlaceSuggestion": {
-        "properties": {
-          "place_id": {
-            "type": "string",
-            "title": "Place Id"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          }
-        },
-        "type": "object",
-        "required": [
-          "place_id",
-          "description"
-        ],
-        "title": "PlaceSuggestion"
-      },
-      "PlaceSuggestions": {
-        "properties": {
-          "suggestions": {
-            "items": {
-              "$ref": "#/components/schemas/PlaceSuggestion"
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
             },
-            "type": "array",
-            "title": "Suggestions"
-          }
-        },
-        "type": "object",
-        "required": [
-          "suggestions"
-        ],
-        "title": "PlaceSuggestions"
-      },
-      "ReportProblemInput": {
-        "properties": {
-          "category": {
-            "type": "string",
-            "enum": [
-              "incorrect_delivery",
-              "delayed_arrival",
-              "payment",
-              "damaged_goods",
-              "provider_misconduct",
-              "fraud",
-              "other"
-            ],
-            "title": "Category"
-          },
-          "subject": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 3,
-            "title": "Subject",
-            "examples": [
-              "Driver arrived 2 hours late"
-            ]
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 2000,
-            "minLength": 10,
-            "title": "Description"
-          },
-          "booking_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Booking Id"
-          },
-          "service_type": {
-            "type": "string",
-            "enum": [
-              "hauling",
-              "wallet",
-              "platform"
-            ],
-            "title": "Service Type",
-            "default": "hauling"
-          }
-        },
-        "type": "object",
-        "required": [
-          "category",
-          "subject",
-          "description"
-        ],
-        "title": "ReportProblemInput"
-      },
-      "ResolvePlaceInput": {
-        "properties": {
-          "place_id": {
-            "type": "string",
-            "maxLength": 300,
-            "minLength": 1,
-            "title": "Place Id"
-          },
-          "session_token": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Token"
-          }
-        },
-        "type": "object",
-        "required": [
-          "place_id"
-        ],
-        "title": "ResolvePlaceInput"
-      },
-      "SearchPlacesInput": {
-        "properties": {
-          "query": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 2,
-            "title": "Query",
-            "examples": [
-              "Ikeja City Mall"
-            ]
-          },
-          "near_lat": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 90.0,
-                "minimum": -90.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Near Lat",
-            "description": "Bias results near here."
-          },
-          "near_lng": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 180.0,
-                "minimum": -180.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Near Lng"
-          },
-          "session_token": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Token",
-            "description": "Same value for a search and its resolve."
-          }
-        },
-        "type": "object",
-        "required": [
-          "query"
-        ],
-        "title": "SearchPlacesInput"
-      },
-      "Stop": {
-        "properties": {
-          "address": {
-            "type": "string",
-            "maxLength": 300,
-            "minLength": 3,
-            "title": "Address",
-            "examples": [
-              "Ikeja City Mall, Lagos"
-            ]
-          },
-          "lat": {
-            "type": "number",
-            "maximum": 90.0,
-            "minimum": -90.0,
-            "title": "Lat",
-            "examples": [
-              6.6136
-            ]
-          },
-          "lng": {
-            "type": "number",
-            "maximum": 180.0,
-            "minimum": -180.0,
-            "title": "Lng",
-            "examples": [
-              3.3576
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "address",
-          "lat",
-          "lng"
-        ],
-        "title": "Stop"
-      },
-      "ToolInfo": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ToolKind"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "confirmation_level": {
-            "$ref": "#/components/schemas/ConfirmationLevel"
-          },
-          "moves_money": {
-            "type": "boolean",
-            "title": "Moves Money"
-          },
-          "endpoint": {
-            "type": "string",
-            "title": "Endpoint"
-          },
-          "input_schema": {
-            "additionalProperties": true,
             "type": "object",
-            "title": "Input Schema"
+            "title": "Checks"
           }
         },
         "type": "object",
         "required": [
-          "name",
-          "kind",
-          "description",
-          "confirmation_level",
-          "moves_money",
-          "endpoint",
-          "input_schema"
+          "status",
+          "checks"
         ],
-        "title": "ToolInfo"
+        "title": "Readiness"
       },
-      "ToolKind": {
+      "SendMessage": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "examples": [
+              "How much to move a fridge from Ikeja City Mall to Lekki Phase 1?"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "SendMessage"
+      },
+      "SessionInfo": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "created_at"
+        ],
+        "title": "SessionInfo"
+      },
+      "ToolCallRecord": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ToolCallStatus"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tool",
+          "status"
+        ],
+        "title": "ToolCallRecord"
+      },
+      "ToolCallStatus": {
         "type": "string",
         "enum": [
-          "read",
-          "write"
+          "ok",
+          "card",
+          "error"
         ],
-        "title": "ToolKind"
-      },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "type": "array",
-            "title": "Location"
-          },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
-          }
-        },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError"
-      },
-      "WalletBalance": {
-        "properties": {
-          "available": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "held_for_trips": {
-            "$ref": "#/components/schemas/Money"
-          }
-        },
-        "type": "object",
-        "required": [
-          "available",
-          "held_for_trips"
-        ],
-        "title": "WalletBalance"
+        "title": "ToolCallStatus"
       }
     },
     "securitySchemes": {
@@ -2870,28 +1056,12 @@
   },
   "tags": [
     {
-      "name": "tools",
-      "description": "What the signed-in user can do."
-    },
-    {
-      "name": "karryam: places",
-      "description": "Turn typed addresses into exact places."
-    },
-    {
-      "name": "karryam: hauling",
-      "description": "Truck availability, fares, bookings."
-    },
-    {
-      "name": "karryam: wallet",
-      "description": "Wallet balance (read only)."
-    },
-    {
-      "name": "karryam: support",
-      "description": "Complaints and problem reports."
+      "name": "assistant",
+      "description": "One message in plain language; the AI does the rest."
     },
     {
       "name": "confirmations",
-      "description": "Confirm or cancel a prepared action."
+      "description": "Confirm or cancel an action the assistant prepared."
     },
     {
       "name": "health",

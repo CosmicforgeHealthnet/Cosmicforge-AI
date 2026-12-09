@@ -4,7 +4,3 @@ services:
     restart: unless-stopped
     environment:
       APP_ENV: staging
-  worker:
-    restart: unless-stopped
-    environment:
-      APP_ENV: staging

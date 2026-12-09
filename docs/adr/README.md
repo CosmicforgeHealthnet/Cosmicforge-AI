@@ -1,3 +1,0 @@
-# `docs/adr/`
-
-Architecture decision records, numbered in order: `0001-architecture-baseline.md`, `0002-dbos-gate.md`, `0003-model-benchmark.md`, …
