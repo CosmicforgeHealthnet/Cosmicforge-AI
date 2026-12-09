@@ -9,6 +9,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from cosmicforge_ai.database.base import Base
 from cosmicforge_ai.shared.config.settings import get_settings
 
+# Each module's tables, so autogenerate can compare them with the database.
+from cosmicforge_ai.tools.confirmations import models as _confirmations  # noqa: F401
+from cosmicforge_ai.tools.execution import models as _executions  # noqa: F401
+
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

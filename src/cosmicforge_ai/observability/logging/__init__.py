@@ -33,3 +33,6 @@ def configure_logging(level: str) -> None:
         logger.propagate = True
     # RequestIdMiddleware logs requests, without query strings.
     logging.getLogger("uvicorn.access").disabled = True
+    # httpx logs full URLs, which can carry API keys (Google Places): keep it quiet.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)

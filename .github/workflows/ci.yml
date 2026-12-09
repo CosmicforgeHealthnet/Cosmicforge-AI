@@ -11,6 +11,21 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: cosmicforge
+          POSTGRES_PASSWORD: cosmicforge
+          POSTGRES_DB: cosmicforge_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cosmicforge"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://cosmicforge:cosmicforge@localhost:5432/cosmicforge_test
+      TEST_DATABASE_URL: postgresql+asyncpg://cosmicforge:cosmicforge@localhost:5432/cosmicforge_test
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
@@ -20,11 +35,17 @@ jobs:
         run: uv sync --locked
       - name: Lint
         run: |
-          uv run ruff check src tests
-          uv run ruff format --check src tests
+          uv run ruff check src tests migrations
+          uv run ruff format --check src tests migrations
       - name: Type check
         run: uv run pyright
-      - name: Test
+      - name: Migrations apply, roll back and match the models
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Test (includes the OpenAPI contract check)
         run: uv run pytest --cov
 
   secrets:
