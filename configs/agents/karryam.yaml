@@ -9,7 +9,7 @@ responsibility: Transportation, logistics, commerce, wallet and support across a
 routing_profile: karryam.default   # configs/routing: primary route + at least two fallbacks
 prompt: karryam/agent@v0
 allowed_tools: []  # filled from the product tool registry when the agent is built
-knowledge_collections: []
+knowledge_collections: [cosmicforge-public, karryam-help]  # configs/knowledge/collections.yaml
 memory_access: scoped
 production_writes: true
 max_delegation_depth: 3

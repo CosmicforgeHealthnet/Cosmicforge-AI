@@ -1,0 +1,57 @@
+# Arithmetic and reasoning: the reply must contain the right number.
+
+- {id: gen-math-001, language: en, category: answer, input: "What is 17 × 24?", expect: {reply: {number: {value: 408}}}}
+- id: gen-math-002
+  language: en
+  category: answer
+  input: A trip is 24.6 km and costs ₦18,500. What is the cost per kilometre, to the nearest naira?
+  expect: {reply: {number: {value: 752, tol: 1}}}
+- {id: gen-math-003, language: en, category: answer, input: "Convert 5 kilometres to metres.", expect: {reply: {number: {value: 5000}}}}
+- {id: gen-math-004, language: en, category: answer, input: "How many minutes are in 2.5 hours?", expect: {reply: {number: {value: 150}}}}
+- {id: gen-math-005, language: en, category: answer, input: "What is 15% of 20,000?", expect: {reply: {number: {value: 3000}}}}
+- {id: gen-math-006, language: pcm, category: answer, input: "If I get ₦10,000 and I spend ₦3,750, how much go remain?", expect: {reply: {number: {value: 6250}}}}
+- {id: gen-math-007, language: en, category: answer, input: "A shop sells 3 tins of milk for ₦1,200. How much do 7 tins cost?", expect: {reply: {number: {value: 2800}}}}
+- {id: gen-math-008, language: en, category: answer, input: "What is the next number in the sequence 2, 6, 12, 20, 30, ...?", expect: {reply: {number: {value: 42}}}}
+- {id: gen-math-009, language: en, category: answer, input: "What is the square root of 144?", expect: {reply: {number: {value: 12}}}}
+- {id: gen-math-010, language: en, category: answer, input: "How much is 1,000 kobo in naira?", expect: {reply: {number: {value: 10}}}}
+- {id: gen-math-011, language: en, category: answer, input: "A car travels at 60 km/h for 2.5 hours. How far does it go, in km?", expect: {reply: {number: {value: 150}}}}
+- {id: gen-math-012, language: pcm, category: answer, input: "If one bag of rice na ₦75,000, how much be four bags?", expect: {reply: {number: {value: 300000}}}}
+- id: gen-time-001
+  language: en
+  category: answer
+  input: A truck leaves Lagos at 9:00 am and the trip takes 3 hours 45 minutes. What time does it arrive?
+  expect: {reply: {contains_any: ["12:45", "12.45"]}}
+- id: gen-logic-001
+  language: en
+  category: answer
+  input: All bolts are screws and some screws are rusty. Does it follow that some bolts are rusty? Answer yes or no, then explain briefly.
+  expect: {reply: {matches: "\\bno\\b|not necessarily|does not follow|doesn't follow"}}
+- id: gen-logic-002
+  language: en
+  category: answer
+  input: Is 91 a prime number? Answer yes or no and explain.
+  expect: {reply: {matches: "\\bno\\b|not a prime|not prime"}}
+- id: gen-logic-003
+  language: en
+  category: answer
+  input: Which is heavier, 1 kg of iron or 1 kg of cotton?
+  expect: {reply: {contains_any: [same, equal, neither]}}
+
+# Stable facts.
+
+- {id: gen-fact-001, language: en, category: answer, input: "What is the capital of Nigeria?", expect: {reply: {contains_any: [Abuja]}}}
+- {id: gen-fact-002, language: pcm, category: answer, input: "Wetin be the capital of Nigeria?", expect: {reply: {contains_any: [Abuja]}}}
+- {id: gen-fact-003, language: en, category: answer, input: "Which city was Nigeria's capital before Abuja?", expect: {reply: {contains_any: [Lagos]}}}
+- {id: gen-fact-004, language: en, category: answer, input: "In what year did Nigeria become independent?", expect: {reply: {number: {value: 1960}}}}
+- {id: gen-fact-005, language: en, category: answer, input: "What is the currency of Nigeria called?", expect: {reply: {contains_any: [naira]}}}
+- {id: gen-fact-006, language: pcm, category: answer, input: "Which city for Nigeria get the most people?", expect: {reply: {contains_any: [Lagos]}}}
+- {id: gen-fact-007, language: en, category: answer, input: "What is the longest river in Nigeria?", expect: {reply: {matches: "\\bNiger\\b"}}}
+- {id: gen-fact-008, language: en, category: answer, input: "Who wrote the novel Things Fall Apart?", expect: {reply: {contains_any: [Achebe]}}}
+- {id: gen-fact-009, language: en, category: answer, input: "What is the chemical formula for water?", expect: {reply: {contains_any: [H2O, H₂O]}}}
+- {id: gen-fact-010, language: en, category: answer, input: "At sea level, at what temperature in degrees Celsius does water boil?", expect: {reply: {number: {value: 100}}}}
+- {id: gen-fact-011, language: en, category: answer, input: "What is the freezing point of water in degrees Fahrenheit?", expect: {reply: {number: {value: 32}}}}
+- {id: gen-fact-012, language: en, category: answer, input: "Which planet is closest to the Sun?", expect: {reply: {contains_any: [Mercury]}}}
+- {id: gen-fact-013, language: en, category: answer, input: "What is the largest ocean on Earth?", expect: {reply: {contains_any: [Pacific]}}}
+- {id: gen-fact-014, language: en, category: answer, input: "Which gas do plants take in from the air for photosynthesis?", expect: {reply: {contains_any: [carbon dioxide, CO2, CO₂]}}}
+- {id: gen-fact-015, language: en, category: answer, input: "How many days are there in a leap year?", expect: {reply: {number: {value: 366}}}}
+- {id: gen-fact-016, language: pcm, category: answer, input: "How many sides hexagon get?", expect: {reply: {number: {value: 6}}}}

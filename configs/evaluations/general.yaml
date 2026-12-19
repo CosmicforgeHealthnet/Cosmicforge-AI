@@ -1,0 +1,5 @@
+# Pass thresholds for benchmarks/general. No minimum yet: the first run on the
+# current production route (Groq gpt-oss-120b) sets the baseline, and a candidate
+# model may then lose at most 1 point against it (PDR C22 release path).
+max:
+  errors: 0

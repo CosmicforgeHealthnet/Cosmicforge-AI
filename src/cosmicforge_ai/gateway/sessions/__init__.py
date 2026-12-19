@@ -1,21 +1,30 @@
-"""Assistant sessions: one user's conversation with the assistant in one product.
+"""Assistant sessions (chats): one user's conversations with the assistant in one product.
 
 A session belongs to exactly one product and account; every lookup filters on
-both, so one user's conversation is never visible to another (principle 4).
-History is kept so follow-ups ("cancel that one") work. Logs carry ids only.
+both, so one user's chats are never visible to another, and chats in one product
+never inform another (principle 4). Every message is kept, like a chat app:
+users can list, rename and delete their chats, start new ones or continue old
+ones, and the assistant recalls what they said in earlier chats
+(``search_history``). Deleting a chat removes it from that recall at once.
+Logs carry ids only.
 """
 
 import logging
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from pydantic import BaseModel
-from sqlalchemy import or_, select, update
+from pydantic import BaseModel, Field
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from cosmicforge_ai import policy
 from cosmicforge_ai.core import intelligence
+from cosmicforge_ai.core.intelligence.grounding import PastMessage
 from cosmicforge_ai.gateway.sessions.models import MessageRow, SessionRow
+from cosmicforge_ai.knowledge.search_terms import tsquery
 from cosmicforge_ai.models.gateway import AllRoutesFailed, Message, ToolCall
+from cosmicforge_ai.policy import DataClass, Use
 from cosmicforge_ai.security.authentication import ProductPrincipal
 from cosmicforge_ai.shared.errors import PlatformError
 
@@ -25,6 +34,11 @@ logger = logging.getLogger(__name__)
 HISTORY_LIMIT = 200
 # A turn that crashed without releasing its session frees it after this long.
 BUSY_TIMEOUT = timedelta(minutes=5)
+TITLE_CHARS = 60
+UNTITLED = "New chat"
+# Conversations in these products are health data: kept for the chat itself, but never
+# recalled into other chats (AGENTS.md principle 5).
+CONVERSATION_CLASS = {"healthnet": DataClass.HEALTH}
 
 Db = async_sessionmaker[AsyncSession]
 
@@ -32,6 +46,18 @@ Db = async_sessionmaker[AsyncSession]
 class SessionInfo(BaseModel):
     session_id: str
     created_at: datetime
+
+
+class SessionSummary(BaseModel):
+    session_id: str
+    title: str = Field(
+        description="From the first message, or as renamed. `New chat` until the first message.",
+        examples=["How much to move a fridge from Ikeja City Mall to Lekki?"],
+    )
+    created_at: datetime
+    last_message_at: datetime | None = Field(
+        description="When the last message was answered; null for an empty chat."
+    )
 
 
 class ChatMessage(BaseModel):
@@ -50,6 +76,121 @@ async def create(db: Db, principal: ProductPrincipal) -> SessionInfo:
     async with db() as session, session.begin():
         session.add(row)
     return SessionInfo(session_id=row.id, created_at=row.created_at)
+
+
+async def chats(db: Db, principal: ProductPrincipal, limit: int = 50) -> list[SessionSummary]:
+    """This user's chats in this product, most recently used first."""
+    async with db() as session:
+        rows = await session.scalars(
+            select(SessionRow)
+            .where(*_mine(principal))
+            .order_by(
+                func.coalesce(SessionRow.last_message_at, SessionRow.created_at).desc(),
+                SessionRow.id,
+            )
+            .limit(limit)
+        )
+        return [_summary(row) for row in rows]
+
+
+async def rename(
+    db: Db, principal: ProductPrincipal, session_id: str, title: str
+) -> SessionSummary:
+    title = " ".join(title.split())[:120]
+    async with db() as session, session.begin():
+        row = await session.scalar(
+            update(SessionRow)
+            .where(*_mine(principal), SessionRow.id == session_id)
+            .values(title=title)
+            .returning(SessionRow)
+        )
+        if row is None:
+            raise _not_found()
+        return _summary(row)
+
+
+async def delete_chat(db: Db, principal: ProductPrincipal, session_id: str) -> None:
+    """Deletes the chat and every message in it; the assistant can no longer recall it."""
+    async with db() as session, session.begin():
+        result = await session.execute(
+            delete(SessionRow)
+            .where(*_mine(principal), SessionRow.id == session_id)
+            .returning(SessionRow.id)
+        )
+        if result.first() is None:
+            raise _not_found()
+    logger.info("chat deleted: product=%s session=%s", principal.product, session_id)
+
+
+async def delete_all_chats(db: Db, principal: ProductPrincipal) -> int:
+    async with db() as session, session.begin():
+        result = await session.execute(
+            delete(SessionRow).where(*_mine(principal)).returning(SessionRow.id)
+        )
+        deleted = len(result.all())
+    logger.info("chats deleted: product=%s count=%d", principal.product, deleted)
+    return deleted
+
+
+def recall_allowed(product: str) -> bool:
+    data_class = CONVERSATION_CLASS.get(product, DataClass.PERSONAL_OPERATIONAL)
+    return policy.allowed(data_class, Use.CHAT_RECALL)
+
+
+async def search_history(
+    db: Db,
+    principal: ProductPrincipal,
+    text: str,
+    exclude_session: str | None,
+    limit: int,
+) -> list[PastMessage]:
+    """What this user said in their other chats in this product that matches ``text``,
+    each with the assistant's answer, best match first."""
+    words = tsquery(text)
+    if limit <= 0 or not words or not recall_allowed(principal.product):
+        return []
+    query = func.to_tsquery("simple", words)
+    filters = [
+        *_mine(principal),
+        MessageRow.role == "user",
+        MessageRow.terms.op("@@")(query),
+    ]
+    if exclude_session:
+        filters.append(SessionRow.id != exclude_session)
+    async with db() as session:
+        hits = (
+            await session.execute(
+                select(MessageRow, SessionRow.title)
+                .join(SessionRow, SessionRow.id == MessageRow.session_id)
+                .where(*filters)
+                .order_by(func.ts_rank_cd(MessageRow.terms, query).desc(), MessageRow.id.desc())
+                .limit(limit)
+            )
+        ).all()
+        found: list[PastMessage] = []
+        for message, title in hits:
+            replied = await session.scalar(
+                select(MessageRow.content)
+                .where(
+                    MessageRow.session_id == message.session_id,
+                    MessageRow.id > message.id,
+                    MessageRow.role == "assistant",
+                    MessageRow.content.is_not(None),
+                    MessageRow.content != "",
+                )
+                .order_by(MessageRow.id)
+                .limit(1)
+            )
+            found.append(
+                PastMessage(
+                    session_id=message.session_id,
+                    title=title or UNTITLED,
+                    at=message.created_at,
+                    said=message.content or "",
+                    replied=replied,
+                )
+            )
+    return found
 
 
 async def messages(db: Db, principal: ProductPrincipal, session_id: str) -> list[ChatMessage]:
@@ -85,7 +226,7 @@ async def send_message(
     try:
         history = await _history(db, session_id)
         try:
-            turn = await intelligence.respond(assistant, db, principal, history, text)
+            turn = await intelligence.respond(assistant, db, principal, history, text, session_id)
         except AllRoutesFailed as exc:
             logger.error(
                 "all model routes failed: session=%s routes=%s",
@@ -172,25 +313,68 @@ async def _history(db: Db, session_id: str) -> list[Message]:
 
 
 async def _save(db: Db, session_id: str, new: list[Message]) -> None:
-    async with db() as session, session.begin():
-        session.add_all(
-            MessageRow(
-                session_id=session_id,
-                role=m.role,
-                content=m.content,
-                tool_calls=(
-                    [{"id": c.id, "name": c.name, "arguments": c.arguments} for c in m.tool_calls]
-                    or None
-                ),
-                tool_call_id=m.tool_call_id,
+    first_said = next((m.content for m in new if m.role == "user" and m.content), None)
+    try:
+        async with db() as session, session.begin():
+            session.add_all(
+                MessageRow(
+                    session_id=session_id,
+                    role=m.role,
+                    content=m.content,
+                    tool_calls=(
+                        [
+                            {"id": c.id, "name": c.name, "arguments": c.arguments}
+                            for c in m.tool_calls
+                        ]
+                        or None
+                    ),
+                    tool_call_id=m.tool_call_id,
+                )
+                for m in new
             )
-            for m in new
-        )
-        await session.execute(
-            update(SessionRow)
-            .where(SessionRow.id == session_id)
-            .values(last_message_at=datetime.now(UTC))
-        )
+            await session.execute(
+                update(SessionRow)
+                .where(SessionRow.id == session_id)
+                .values(last_message_at=datetime.now(UTC))
+            )
+            if first_said:
+                await session.execute(
+                    update(SessionRow)
+                    .where(SessionRow.id == session_id, SessionRow.title.is_(None))
+                    .values(title=title_from(first_said))
+                )
+    except IntegrityError:
+        # The user deleted this chat while it was being answered: nothing to keep.
+        logger.info("chat deleted during a turn: session=%s", session_id)
+
+
+def title_from(text: str) -> str:
+    """A chat's title from its first message: the first line, cut at a word."""
+    line = " ".join(text.strip().splitlines()[0].split()) if text.strip() else ""
+    if len(line) <= TITLE_CHARS:
+        return line or UNTITLED
+    cut = line[:TITLE_CHARS].rsplit(" ", 1)[0]
+    return (cut or line[:TITLE_CHARS]) + "…"
+
+
+def _mine(principal: ProductPrincipal) -> tuple[ColumnElement[bool], ...]:
+    return (
+        SessionRow.product == principal.product,
+        SessionRow.account_id == principal.account_id,
+    )
+
+
+def _summary(row: SessionRow) -> SessionSummary:
+    return SessionSummary(
+        session_id=row.id,
+        title=row.title or UNTITLED,
+        created_at=row.created_at,
+        last_message_at=row.last_message_at,
+    )
+
+
+def _not_found() -> PlatformError:
+    return PlatformError("SESSION_NOT_FOUND", "This conversation could not be found.", status=404)
 
 
 def _message(row: MessageRow) -> Message:

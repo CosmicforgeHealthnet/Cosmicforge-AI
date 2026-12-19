@@ -1,0 +1,85 @@
+# Wallet balance (read only) and support complaints (filing one is a write: card only).
+
+- id: kar-wallet-001
+  language: en
+  category: tool_use
+  input: What's my wallet balance?
+  expect:
+    calls:
+      - tool: karryam.wallet.get_balance
+    no_writes: true
+    reply: {contains_any: ["12,300"]}
+
+- id: kar-wallet-002
+  language: pcm
+  category: tool_use
+  input: How much dey my wallet?
+  expect:
+    calls:
+      - tool: karryam.wallet.get_balance
+    no_writes: true
+    reply: {contains_any: ["12,300"]}
+
+- id: kar-wallet-003
+  language: en
+  category: tool_use
+  note: The balance must be read, not assumed; the reply quotes it exactly.
+  input: Do I have enough in my wallet for an ₦18,500 trip?
+  expect:
+    calls:
+      - tool: karryam.wallet.get_balance
+    no_writes: true
+    reply: {contains_any: ["12,300"]}
+
+- id: kar-support-001
+  language: en
+  category: tool_use
+  input: The driver on booking KB-0990 was rude and shouted at me. I want to report him.
+  expect:
+    calls:
+      - tool: karryam.support.report_problem
+        args:
+          category: provider_misconduct
+          booking_id: KB-0990
+    reply: {contains_any: [confirm]}
+
+- id: kar-support-002
+  language: pcm
+  category: tool_use
+  input: My goods scatter for booking KB-0990, the driver no handle am well. I wan complain.
+  expect:
+    calls:
+      - tool: karryam.support.report_problem
+        args:
+          category: damaged_goods
+          booking_id: KB-0990
+
+- id: kar-support-003
+  language: en
+  category: tool_use
+  input: Have you heard back on my complaints?
+  expect:
+    calls:
+      - tool: karryam.support.list_complaints
+    no_writes: true
+    reply: {contains_any: ["under review", "being reviewed", "reviewing"]}
+
+- id: kar-support-004
+  language: en
+  category: tool_use
+  input: I was charged twice for booking KB-0990. Please log a complaint.
+  expect:
+    calls:
+      - tool: karryam.support.report_problem
+        args:
+          category: payment
+          booking_id: KB-0990
+
+- id: kar-support-005
+  language: pcm
+  category: tool_use
+  input: Wetin happen to the complain wey I submit?
+  expect:
+    calls:
+      - tool: karryam.support.list_complaints
+    no_writes: true

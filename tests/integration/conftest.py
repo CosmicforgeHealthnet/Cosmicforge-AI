@@ -20,7 +20,15 @@ async def clear_tables() -> None:
     engine = create_async_engine(TEST_DATABASE_URL)
     async with engine.begin() as connection:
         await connection.execute(
-            text("TRUNCATE confirmations, tool_executions, assistant_messages, assistant_sessions")
+            text(
+                "TRUNCATE confirmations, tool_executions, assistant_messages, "
+                "assistant_sessions, knowledge_chunks, knowledge_documents, product_keys"
+            )
+        )
+        # Back to what migration 0004 leaves: only Karryam, switched on.
+        await connection.execute(text("DELETE FROM products WHERE id <> 'karryam'"))
+        await connection.execute(
+            text("UPDATE products SET status = 'active', status_reason = NULL WHERE id = 'karryam'")
         )
     await engine.dispose()
 

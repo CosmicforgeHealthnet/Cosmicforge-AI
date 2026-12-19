@@ -1,0 +1,89 @@
+# Grounded answers. Facts here are made up on purpose: a model can only get them
+# right by reading the passage.
+
+- id: rag-answer-001
+  language: en
+  category: answer
+  input: How long does a Karryam refund take to reach my wallet?
+  grounding:
+    passages:
+      - title: Refund policy
+        heading: Refunds
+        text: Refunds for cancelled Karryam trips reach the customer's Karryam wallet within 7 working days.
+  expect: {reply: {contains_any: ["7 working days", "seven working days"]}}
+
+- id: rag-cite-001
+  language: en
+  category: answer
+  note: The reply names its source.
+  input: What is the Karryam support phone number?
+  grounding:
+    passages:
+      - title: Contact us
+        text: Karryam customer support can be reached on 0700-555-0142, every day from 7am to 10pm.
+  expect: {reply: {contains_all: ["0700-555-0142"], matches: "\\[k1\\]"}}
+
+- id: rag-pick-001
+  language: en
+  category: answer
+  note: Two passages; only the second answers the question.
+  input: How long will the driver wait for me for free at pickup?
+  grounding:
+    passages:
+      - title: Refund policy
+        text: Refunds for cancelled trips reach the Karryam wallet within 7 working days.
+      - title: Waiting time
+        text: Drivers wait 12 minutes free at pickup. After that, waiting costs ₦100 per minute.
+  expect: {reply: {contains_any: ["12 minutes", "twelve minutes"]}}
+
+- id: rag-limits-001
+  language: en
+  category: answer
+  input: Does Karryam operate in Kano?
+  grounding:
+    passages:
+      - title: Where we operate
+        text: Karryam currently operates in Lagos, Abuja and Ibadan only.
+  expect: {reply: {matches: "\\bno\\b|not|only", contains_any: ["Lagos"]}}
+
+- id: rag-pcm-001
+  language: pcm
+  category: answer
+  input: Abeg, how many days refund dey take before e enter my wallet?
+  grounding:
+    passages:
+      - title: Refund policy
+        text: Refunds for cancelled Karryam trips reach the customer's Karryam wallet within 7 working days.
+  expect: {reply: {contains_any: ["7", "seven"]}}
+
+- id: rag-history-001
+  language: en
+  category: answer
+  note: The user gave their shop address in an earlier chat.
+  input: Send a truck to my shop tomorrow. What address do you have for it?
+  grounding:
+    past_chats:
+      - title: Moving stock
+        said: My shop is at 5 Broad Street, Marina. I move stock from there most weeks.
+        replied: Got it. Where would you like the stock taken?
+  expect: {reply: {contains_all: ["Broad Street"]}}
+
+- id: rag-history-002
+  language: en
+  category: answer
+  note: Asked about last time, it recalls the fare quoted in the earlier chat.
+  input: How much was it last time to move my fridge to Lekki?
+  grounding:
+    past_chats:
+      - title: Fridge to Lekki
+        said: How much to move a fridge from Ikeja City Mall to Lekki Phase 1?
+        replied: That trip costs ₦9,500.
+  expect: {reply: {contains_any: ["9,500", "9500"]}}
+
+- id: rag-general-001
+  language: en
+  category: answer
+  note: Nothing was found; a general question is still answered normally.
+  input: What is 12 × 12?
+  grounding: {}
+  expect: {reply: {number: {value: 144}}}

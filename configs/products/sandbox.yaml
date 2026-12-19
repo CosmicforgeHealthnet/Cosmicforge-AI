@@ -1,0 +1,8 @@
+# A pretend product for testing sign-in, chats and knowledge without a product backend.
+# Never loaded in staging or production. Users log in as "sandbox:<name>".
+id: sandbox
+name: Sandbox (development only)
+tenant: cosmicforge
+data_class: personal_operational
+roles: [user]
+development_only: true

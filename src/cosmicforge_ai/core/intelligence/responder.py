@@ -1,10 +1,11 @@
 """Final answer, result cards, follow-ups: what one assistant turn returns."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from pydantic import BaseModel
 
+from cosmicforge_ai.core.intelligence.grounding import SourceRef
 from cosmicforge_ai.models.gateway import Message
 from cosmicforge_ai.tools.confirmations import ConfirmationCard
 
@@ -34,6 +35,10 @@ class Turn:
     # Every message this turn added (user, assistant, tool), to keep as history.
     messages: list[Message]
     route: str | None = None
+    # What was looked up before answering (knowledge, the user's earlier chats) and cited.
+    sources: list[SourceRef] = field(default_factory=list)
+    # The looked-up text added to the system prompt, if any.
+    grounding: str | None = None
 
 
 def final_reply(content: str | None, cards: list[ConfirmationCard]) -> str:

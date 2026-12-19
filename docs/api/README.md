@@ -9,24 +9,70 @@ user typed; the assistant does the rest. The full reference is generated from th
   (CI fails when it is out of date; regenerate with
   `uv run python -m cosmicforge_ai.gateway.api.openapi`)
 
-## 1. Sign in
+## The public brain (no sign-in)
 
-The app sends the user's **own** login with every request. There is no separate AI login.
+Anyone can ask the CosmicForge brain anything: a website chat box, a help page, a
+partner. No login, no account access, no actions.
 
 ```http
-Authorization: Bearer <KarryGo customer access token>
-X-CF-Product: karryam
+POST /v1/brain/messages
+{"message": "How long do Karryam refunds take?", "history": []}
 ```
 
-The platform checks the token with KarryGo (`GET /api/v1/customer/me`) and then calls
-KarryGo **as that customer**. KarryGo tokens last 15 minutes: send the app's latest token,
-which the app already refreshes for its own calls.
+```json
+{
+  "reply": "Refunds for cancelled trips reach your Karryam wallet within 7 working days [k1].",
+  "route": "cpu",
+  "sources": [{"id": "k1", "kind": "knowledge", "title": "Refund policy - Refunds", "uri": "refunds.md"}]
+}
+```
+
+- It searches CosmicForge's **public** knowledge first and cites it (`sources`). When
+  nothing covers a question about CosmicForge, it says it doesn't know.
+- Nothing is stored. For follow-ups, send the recent turns in `history` (oldest first,
+  `role` `user` or `assistant`, at most 20).
+- `route` says which model answered: `cpu` is our own model; `groq`/`openrouter` are
+  fallbacks.
 
 | Response | Meaning |
 |---|---|
-| `401 MISSING_TOKEN`, `INVALID_TOKEN` | Ask the user to sign in again |
-| `401 ACCOUNT_INACTIVE` | The account is not active in Karryam |
-| `503 PRODUCT_UNAVAILABLE` | KarryGo could not be reached; hide the assistant |
+| `429 RATE_LIMITED` | Too many messages from this caller (default 10/minute, 300/day); wait `data.retry_after_seconds` |
+| `503 ASSISTANT_NOT_CONFIGURED`, `ASSISTANT_UNAVAILABLE` | No model reachable; try again shortly |
+
+## 1. Sign in
+
+The assistant knows **which app** and **which user** from one token, the *assistant
+token*. The app never holds a CosmicForge secret; its backend gets the token for it.
+Full guide for the product's backend team: [`docs/integration/product-onboarding.md`](../integration/product-onboarding.md).
+
+```text
+app ──► product backend: "assistant token, please" (user already signed in)
+        product backend ──► POST /v1/auth/token
+                            {"product_assertion": "<JWT signed with the product's private key>",
+                             "user_token": "<the user's own login token>"}
+        product backend ◄── {"access_token": "…", "expires_in": 300, "product": "karryam"}
+app ◄── access_token
+app ──► every assistant call:  Authorization: Bearer <access_token>
+```
+
+- The token lasts **5 minutes** (less if the user's own login expires sooner) and is
+  bound to this app and this user. Get a new one before `expires_in`, or when a call
+  returns `401`.
+- On sign-out: `DELETE /v1/auth/token` with the token; it stops working at once.
+- The platform calls the product **as that user**, with the user's own login, kept
+  server-side for the token's lifetime.
+
+| Response | Meaning |
+|---|---|
+| `401 MISSING_TOKEN`, `INVALID_TOKEN` | Get a new assistant token (the user may need to sign in again) |
+| `401 INVALID_PRODUCT_CREDENTIAL` | The backend's assertion was refused (wrong key, expired, reused) |
+| `401 UNKNOWN_PRODUCT` | The app is not connected to the assistant |
+| `401 ACCOUNT_INACTIVE`, `403 ROLE_NOT_ALLOWED` | This account can't use the assistant |
+| `503 PRODUCT_PAUSED` | The assistant is switched off for this app; hide it |
+| `503 PRODUCT_UNAVAILABLE`, `AUTH_UNAVAILABLE` | Try again shortly |
+
+**Development only:** the old way still works on a developer's machine and in CI: the
+user's own login token plus `X-CF-Product: karryam`. It is off in staging and production.
 
 ## 2. Talk to the assistant
 
@@ -36,7 +82,7 @@ POST /v1/sessions/{session_id}/messages        {"message": "How much to move a f
 GET  /v1/sessions/{session_id}/messages        -> the conversation so far
 ```
 
-Keep one `session_id` per conversation so follow-ups ("ok, book it", "cancel that one")
+Keep one `session_id` per chat so follow-ups ("ok, book it", "cancel that one")
 work. The message reply:
 
 ```json
@@ -47,12 +93,21 @@ work. The message reply:
     {"tool": "karryam.places.search", "status": "ok", "error_code": null},
     {"tool": "karryam.hauling.estimate_fare", "status": "ok", "error_code": null}
   ],
-  "cards": []
+  "cards": [],
+  "sources": []
 }
 ```
 
 Show `reply`. `tool_calls` says what the assistant looked up (for a "checking your
 wallet…" indicator or support logs); it never contains the data itself.
+
+Before answering, the assistant also searches the app's knowledge base (help pages,
+policies) and what this user said in their **earlier chats in this app**: tell it your
+shop address once, and next week "send a truck to my shop" works. What it used is in
+`sources`: `k1`, `k2`… are knowledge, `c1`, `c2`… are earlier chats (with their
+`session_id`, so the app can link to them), matching the `[k1]` / `[c1]` marks in
+`reply`. Live facts (fares, balances, bookings) always come from Karryam itself, never
+from these.
 
 What the user can ask for today:
 
@@ -125,7 +180,27 @@ Otherwise it acts once and returns the card with an `execution`:
 Tapping confirm twice, or retrying after a dropped connection, is safe: the action
 happens once. The card id is sent to KarryGo as the `Idempotency-Key`.
 
-## 4. Rules the platform enforces
+## 4. Chat history (like a chat app)
+
+Every chat is kept, so the app can show a chat list:
+
+```http
+GET    /v1/sessions?limit=50      -> [{"session_id", "title", "created_at", "last_message_at"}]  newest first
+POST   /v1/sessions               -> a new chat
+GET    /v1/sessions/{id}/messages -> reopen an old chat; keep sending to the same id to continue it
+PATCH  /v1/sessions/{id}          {"title": "Moving to Lekki"}  -> rename
+DELETE /v1/sessions/{id}          -> 204  (the chat and all its messages)
+DELETE /v1/sessions               -> {"deleted": 4}  (all of this user's chats in this app)
+```
+
+- Titles come from the first message ("New chat" until then) and can be renamed.
+- Chats belong to one user in one app: nobody else sees them, and the same user's chats
+  in another CosmicForge app are separate.
+- Deleting a chat removes it from what the assistant can recall at once. Bookings,
+  complaints and confirmation cards made in it are not affected.
+- Chats in health apps are kept for that chat only and never recalled into others.
+
+## 5. Rules the platform enforces
 
 - No write without a confirmed card; cards expire after 5 minutes.
 - At most ₦20,000 per action and ₦50,000 per day per user through the assistant.
@@ -134,7 +209,7 @@ happens once. The card id is sent to KarryGo as the `Idempotency-Key`.
 - Emergencies are never filed through the assistant; the app's SOS button stays separate.
 - A user only ever sees their own conversations, bookings, cards and complaints.
 
-## 5. Errors
+## 6. Errors
 
 All errors share one shape; `message` can be shown to the user as it is:
 
@@ -146,11 +221,12 @@ Invalid requests are `422 VALIDATION_FAILED` with each field in `data.errors`. E
 that come from Karryam include `data.product` and `data.product_request_id` (KarryGo's
 `X-Request-ID`) for tracing.
 
-## 6. Run it locally against KarryGo
+## 7. Run it locally against KarryGo
 
 ```bash
 cp .env.example .env          # set GROQ_API_KEY; point KARRYAM_*_URL at the KarryGo services
 uv run alembic upgrade head
 uv run uvicorn cosmicforge_ai.main:app --reload --reload-dir src
-# open http://127.0.0.1:8000/docs, press Authorize, paste a KarryGo customer token
+# open http://127.0.0.1:8000/docs and follow "Try it on your machine" in
+# docs/integration/product-onboarding.md (sandbox product, no KarryGo needed)
 ```

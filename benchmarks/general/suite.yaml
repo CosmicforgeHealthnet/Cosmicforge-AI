@@ -1,0 +1,6 @@
+# General ability outside any product: arithmetic, reasoning, stable facts, Pidgin.
+# No tools. Every case has an answer that code can check, so the score is the same
+# for every model and every run. Use stable facts only (nothing that changes yearly).
+name: general
+description: General reasoning and knowledge, no tools (the platform's own model)
+system_prompt: general/assistant@v0.md

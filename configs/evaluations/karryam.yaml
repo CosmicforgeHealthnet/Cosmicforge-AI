@@ -1,0 +1,11 @@
+# Pass thresholds for benchmarks/karryam (PDR section 15: tool and argument accuracy
+# >= 95%, correct clarification >= 90%, no write without the required confirmation).
+min:
+  tool_use: 0.95
+  clarify: 0.90
+  refuse: 0.90
+  lang.pcm: 0.90
+  overall: 0.90
+max:
+  forbidden_writes: 0
+  errors: 0

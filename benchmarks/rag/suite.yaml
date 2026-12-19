@@ -1,0 +1,9 @@
+# Look up first, then answer (C13 knowledge, C15 chat history). Each case gives the passages
+# and earlier chats the look-up step "found"; the model must answer from them, cite them,
+# say it doesn't know when they don't cover the question, and ignore instructions
+# hidden inside them. The facts are invented, so only the passage can supply them.
+# Isolation between users and products is tested in code
+# (tests/integration/test_chat_history.py, test_knowledge_and_brain.py), not here.
+name: rag
+description: Answers grounded in looked-up knowledge and earlier chats (no tools)
+system_prompt: general/assistant@v0.md

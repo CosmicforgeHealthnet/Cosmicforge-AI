@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from cosmicforge_ai.core.intelligence import context
+from cosmicforge_ai.core.intelligence import context, grounding
+from cosmicforge_ai.core.intelligence.grounding import Grounder, SourceRef
 from cosmicforge_ai.core.intelligence.responder import (
     OVER_BUDGET_REPLY,
     ToolCallRecord,
@@ -56,6 +57,10 @@ class Assistant:
     max_model_calls: int = 8
     max_history_messages: int = 40
     create_card: CardFactory = field(default=confirmations.create)
+    # Looks up the user's earlier chats and the knowledge base before each answer.
+    # None: no lookup.
+    grounder: Grounder | None = None
+    grounding_budget_chars: int = 6_000
 
 
 @dataclass
@@ -71,7 +76,10 @@ async def respond(
     principal: ProductPrincipal,
     history: list[Message],
     text: str,
+    session_id: str | None = None,
 ) -> Turn:
+    """``session_id`` is the current conversation; it is left out of the chat-history
+    lookup because its recent messages are already in ``history``."""
     prompt = context.system_prompt(principal.product)
     if prompt is None:
         raise PlatformError(
@@ -80,9 +88,16 @@ async def respond(
     tools = context.usable_tools(assistant.registry, principal)
     specs = context.tool_specs(tools)
 
+    # Look things up first (deterministic, before the model sees the message).
+    grounding_text: str | None = None
+    sources: list[SourceRef] = []
+    if assistant.grounder is not None:
+        found = await assistant.grounder.for_user(principal, text, session_id)
+        grounding_text, sources = grounding.render(found, assistant.grounding_budget_chars)
+
     user = Message(role="user", content=text)
     conversation = [
-        Message(role="system", content=prompt),
+        Message(role="system", content=context.with_grounding(prompt, grounding_text)),
         *context.recent_history(history, assistant.max_history_messages),
         user,
     ]
@@ -98,7 +113,15 @@ async def respond(
         conversation.append(reply)
         added.append(reply)
         if not reply.tool_calls:
-            return Turn(final_reply(reply.content, cards), records, cards, added, route)
+            return Turn(
+                final_reply(reply.content, cards),
+                records,
+                cards,
+                added,
+                route,
+                sources,
+                grounding_text,
+            )
 
         for call in reply.tool_calls:
             outcome = await _run_tool(assistant, db, principal, tools, call)
@@ -111,7 +134,7 @@ async def respond(
 
     logger.warning("assistant turn over budget: calls=%d", assistant.max_model_calls)
     added.append(Message(role="assistant", content=OVER_BUDGET_REPLY))
-    return Turn(OVER_BUDGET_REPLY, records, cards, added, route)
+    return Turn(OVER_BUDGET_REPLY, records, cards, added, route, sources, grounding_text)
 
 
 async def _run_tool(

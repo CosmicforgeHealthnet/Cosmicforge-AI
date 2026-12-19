@@ -48,5 +48,32 @@ class ScriptedModel:
         return Completion(message=message, route=self.name, model="test-model")
 
 
+class WordEmbedder:
+    """Deterministic stand-in for an embedding model: hashed bag of words.
+
+    Texts sharing words get close vectors, which is all retrieval tests need.
+    """
+
+    name = "test-embeddings"
+    model = "test-words-32"
+
+    def __init__(self, dims: int = 32) -> None:
+        self.dims = dims
+        self.calls: list[tuple[str, list[str]]] = []
+
+    async def embed(self, texts: list[str], kind: str) -> list[list[float]]:
+        self.calls.append((kind, list(texts)))
+        vectors = []
+        for text in texts:
+            vector = [0.0] * self.dims
+            for word in text.lower().split():
+                word = word.strip(".,?!:;")
+                if word:
+                    vector[sum(map(ord, word)) % self.dims] += 1.0
+            vector[0] += 0.01  # never all zeros
+            vectors.append(vector)
+        return vectors
+
+
 def tool_results(messages: list[Message]) -> list[dict[str, Any]]:
     return [json.loads(m.content or "{}") for m in messages if m.role == "tool"]

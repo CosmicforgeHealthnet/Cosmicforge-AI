@@ -21,3 +21,6 @@ build/
 *.parquet
 mlruns/
 /models/
+
+# local evaluation reports (python -m cosmicforge_ai.learning.evaluation)
+var/

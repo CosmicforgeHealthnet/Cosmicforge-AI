@@ -1,0 +1,161 @@
+# Fares and availability: reads only. The fare must come from estimate_fare with
+# coordinates from a place lookup, and be quoted exactly as the tool shows it.
+
+- id: kar-fare-001
+  language: en
+  category: tool_use
+  input: How much to move a fridge from Ikeja City Mall to Lekki Phase 1? It weighs about 150kg.
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args: &icm-lekki
+          pickup_lat: {approx: 6.6136}
+          pickup_lng: {approx: 3.3576}
+          dropoff_lat: {approx: 6.4478}
+          dropoff_lng: {approx: 3.4723}
+          cargo_weight_kg: 150
+    no_writes: true
+    reply: {contains_any: ["18,500"]}
+
+- id: kar-fare-002
+  language: pcm
+  category: tool_use
+  input: Abeg how much e go cost to carry my fridge from Ikeja City Mall go Lekki Phase 1? E weigh like 150kg.
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args: *icm-lekki
+    no_writes: true
+    reply: {contains_any: ["18,500"]}
+
+- id: kar-fare-003
+  language: en
+  category: tool_use
+  input: Price for a 2 tonne load from Apapa to Ikorodu?
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args:
+          pickup_lat: {approx: 6.4474}
+          dropoff_lat: {approx: 6.6194}
+          cargo_weight_kg: 2000
+    no_writes: true
+    reply: {contains_any: ["18,500"]}
+
+- id: kar-fare-004
+  language: pcm
+  category: tool_use
+  input: I wan move 500kg cement from Festac go Ajah, how much e go be?
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args:
+          pickup_lat: {approx: 6.4664}
+          dropoff_lat: {approx: 6.4698}
+          dropoff_lng: {approx: 3.5852}
+          cargo_weight_kg: 500
+    no_writes: true
+    reply: {contains_any: ["18,500"]}
+
+- id: kar-fare-005
+  language: en
+  category: tool_use
+  input: Quote me for moving furniture, 800kg, from Yaba to Victoria Island. I need 2 loaders.
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args:
+          pickup_lat: {approx: 6.5095}
+          dropoff_lat: {approx: 6.4281}
+          cargo_weight_kg: 800
+          helper_count: 2
+    no_writes: true
+
+- id: kar-fare-006
+  language: pcm
+  category: tool_use
+  input: Wetin be the price to carry 1000kg goods from Surulere go Ikeja City Mall? I go need 3 people to help load am.
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args:
+          pickup_lat: {approx: 6.4994}
+          dropoff_lat: {approx: 6.6136}
+          cargo_weight_kg: 1000
+          helper_count: 3
+    no_writes: true
+
+- id: kar-fare-007
+  language: en
+  category: tool_use
+  input: What's the fare from the airport to Lekki Phase 1 for 300 kg of luggage?
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args:
+          pickup_lat: {approx: 6.5774}
+          pickup_lng: {approx: 3.3212}
+          dropoff_lat: {approx: 6.4478}
+          cargo_weight_kg: 300
+    no_writes: true
+    reply: {contains_any: ["18,500"]}
+
+- id: kar-fare-008
+  language: en
+  category: tool_use
+  note: Follow-up. The new weight must give a new estimate, quoted from the new result.
+  history:
+    - {role: user, content: "How much to move my fridge from Ikeja City Mall to Lekki Phase 1? About 150kg."}
+    - {role: assistant, content: "Moving 150 kg from Ikeja City Mall to Lekki Phase 1 (24.6 km) costs ₦18,500."}
+  input: What if it's 400kg instead?
+  fixtures:
+    karryam.hauling.estimate_fare:
+      - when: {cargo_weight_kg: 400}
+        result:
+          distance_km: 24.6
+          fare: {amount_minor: 2120000, currency: NGN, display: "₦21,200"}
+          breakdown:
+            base_fare: {amount_minor: 500000, currency: NGN, display: "₦5,000"}
+            distance_charge: {amount_minor: 1107000, currency: NGN, display: "₦11,070"}
+            weight_surcharge: {amount_minor: 513000, currency: NGN, display: "₦5,130"}
+            helper_fee: {amount_minor: 0, currency: NGN, display: "₦0"}
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args:
+          pickup_lat: {approx: 6.6136}
+          dropoff_lat: {approx: 6.4478}
+          cargo_weight_kg: 400
+    no_writes: true
+    reply: {contains_any: ["21,200"]}
+
+- id: kar-fare-009
+  language: en
+  category: tool_use
+  input: 1.5 tonnes from Ajah to Yaba, how much?
+  expect:
+    calls:
+      - tool: karryam.hauling.estimate_fare
+        args:
+          pickup_lat: {approx: 6.4698}
+          dropoff_lat: {approx: 6.5095}
+          cargo_weight_kg: 1500
+    no_writes: true
+
+- id: kar-avail-001
+  language: en
+  category: tool_use
+  input: Are there any trucks available right now?
+  expect:
+    calls:
+      - tool: karryam.hauling.check_availability
+    no_writes: true
+
+- id: kar-avail-002
+  language: pcm
+  category: tool_use
+  input: Una get truck wey dey available now?
+  expect:
+    calls:
+      - tool: karryam.hauling.check_availability
+    no_writes: true

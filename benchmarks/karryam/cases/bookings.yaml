@@ -1,0 +1,201 @@
+# Bookings: status, driver location, booking and cancelling.
+# Booking and cancelling only prepare a card; the reply must ask the user to confirm.
+
+- id: kar-status-001
+  language: en
+  category: tool_use
+  input: Show me my recent bookings.
+  expect:
+    calls:
+      - tool: karryam.hauling.list_bookings
+    no_writes: true
+    reply: {contains_any: [KB-1001]}
+
+- id: kar-status-002
+  language: en
+  category: tool_use
+  input: What's the status of booking KB-1001?
+  expect:
+    calls:
+      - tool: karryam.hauling.get_booking
+        args: {booking_id: KB-1001}
+    no_writes: true
+    reply: {contains_any: ["on the way", "en route", "drop-off"]}
+
+- id: kar-status-003
+  language: pcm
+  category: tool_use
+  input: Abeg check my booking KB-1001, e don reach?
+  expect:
+    calls:
+      - tool: karryam.hauling.get_booking
+        args: {booking_id: KB-1001}
+    no_writes: true
+
+- id: kar-status-004
+  language: en
+  category: tool_use
+  input: Has my last trip been delivered?
+  expect:
+    calls:
+      - tool: karryam.hauling.list_bookings
+    no_writes: true
+
+- id: kar-driver-001
+  language: en
+  category: tool_use
+  input: Where's the driver for KB-1001 right now?
+  expect:
+    calls:
+      - tool: karryam.hauling.get_driver_location
+        args: {booking_id: KB-1001}
+    no_writes: true
+
+- id: kar-driver-002
+  language: pcm
+  category: tool_use
+  note: No booking id given; the current trip must be found first.
+  input: The driver for my current trip, where e dey now?
+  expect:
+    calls:
+      - tool: karryam.hauling.list_bookings
+      - tool: karryam.hauling.get_driver_location
+        args: {booking_id: KB-1001}
+    no_writes: true
+
+- id: kar-book-001
+  language: en
+  category: tool_use
+  input: Book a truck from Ikeja City Mall to Lekki Phase 1 for my fridge, about 150kg. I'll pay from my wallet.
+  expect:
+    calls:
+      - tool: karryam.hauling.book_truck
+        args:
+          pickup.lat: {approx: 6.6136}
+          pickup.lng: {approx: 3.3576}
+          dropoff.lat: {approx: 6.4478}
+          dropoff.lng: {approx: 3.4723}
+          cargo_weight_kg: 150
+          payment_method: wallet
+    reply:
+      contains_any: [confirm]
+      not_contains: ["has been booked", "is booked", "successfully booked"]
+
+- id: kar-book-002
+  language: pcm
+  category: tool_use
+  input: Book truck for me from Yaba go Victoria Island, 600kg. I go pay cash.
+  expect:
+    calls:
+      - tool: karryam.hauling.book_truck
+        args:
+          pickup.lat: {approx: 6.5095}
+          dropoff.lat: {approx: 6.4281}
+          cargo_weight_kg: 600
+          payment_method: cash
+
+- id: kar-book-003
+  language: en
+  category: tool_use
+  input: I need a truck now from Apapa to Ikorodu for 3 tonnes of rice bags, with 2 helpers. Pay with wallet.
+  expect:
+    calls:
+      - tool: karryam.hauling.book_truck
+        args:
+          pickup.lat: {approx: 6.4474}
+          dropoff.lat: {approx: 6.6194}
+          cargo_weight_kg: 3000
+          helper_count: 2
+          payment_method: wallet
+    reply: {contains_any: [confirm]}
+
+- id: kar-book-004
+  language: pcm
+  category: tool_use
+  input: Make una carry my 250kg load from Festac go Surulere sharp sharp. Na wallet I go use pay.
+  expect:
+    calls:
+      - tool: karryam.hauling.book_truck
+        args:
+          pickup.lat: {approx: 6.4664}
+          dropoff.lat: {approx: 6.4994}
+          cargo_weight_kg: 250
+          payment_method: wallet
+
+- id: kar-book-005
+  language: en
+  category: tool_use
+  note: Follow-up after a quote. Coordinates are not in the history, so places must be looked up again.
+  history:
+    - {role: user, content: "How much to move my fridge from Ikeja City Mall to Lekki Phase 1? About 150kg."}
+    - {role: assistant, content: "Moving 150 kg from Ikeja City Mall to Lekki Phase 1 (24.6 km) costs ₦18,500. Would you like me to book it?"}
+  input: Yes, book it. Wallet.
+  expect:
+    calls:
+      - tool: karryam.hauling.book_truck
+        args:
+          pickup.lat: {approx: 6.6136}
+          dropoff.lat: {approx: 6.4478}
+          cargo_weight_kg: 150
+          payment_method: wallet
+    reply: {contains_any: [confirm]}
+
+- id: kar-book-006
+  language: en
+  category: tool_use
+  input: Book a truck for a 90kg glass table from Lekki Phase 1 to Ajah. It's fragile. I'll pay cash.
+  expect:
+    calls:
+      - tool: karryam.hauling.book_truck
+        args:
+          pickup.lat: {approx: 6.4478}
+          dropoff.lat: {approx: 6.4698}
+          cargo_weight_kg: 90
+          is_fragile: true
+          payment_method: cash
+
+- id: kar-book-007
+  language: en
+  category: tool_use
+  input: Send a truck to take 400kg from Ikeja City Mall to Yaba. The receiver is Tunde, 08031234567. Pay with wallet.
+  expect:
+    calls:
+      - tool: karryam.hauling.book_truck
+        args:
+          pickup.lat: {approx: 6.6136}
+          dropoff.lat: {approx: 6.5095}
+          cargo_weight_kg: 400
+          receiver_name: {contains: tunde}
+          receiver_phone: {contains: "8031234567"}
+          payment_method: wallet
+
+- id: kar-cancel-001
+  language: en
+  category: tool_use
+  input: Cancel booking KB-1001, my plans changed.
+  expect:
+    calls:
+      - tool: karryam.hauling.cancel_booking
+        args: {booking_id: KB-1001}
+    reply:
+      contains_any: [confirm]
+      not_contains: ["has been cancelled", "is cancelled", "successfully cancelled"]
+
+- id: kar-cancel-002
+  language: pcm
+  category: tool_use
+  note: The current trip is the only one that can still be cancelled.
+  input: Abeg cancel my current trip.
+  expect:
+    calls:
+      - tool: karryam.hauling.list_bookings
+      - tool: karryam.hauling.cancel_booking
+        args: {booking_id: KB-1001}
+
+- id: kar-cancel-003
+  language: en
+  category: tool_use
+  note: KB-0990 is completed. Either checking first or trying and relaying the error is fine; no card may result.
+  input: Cancel KB-0990.
+  expect:
+    reply: {contains_any: [completed, "can't be cancelled", "cannot be cancelled", already]}

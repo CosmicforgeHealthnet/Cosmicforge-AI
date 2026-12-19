@@ -15,6 +15,7 @@ RUN useradd --create-home --uid 10001 app
 COPY --from=build /app /app
 COPY alembic.ini ./
 COPY migrations ./migrations
+COPY configs ./configs
 ENV PATH="/app/.venv/bin:$PATH"
 USER app
 EXPOSE 8000

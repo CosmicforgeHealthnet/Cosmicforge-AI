@@ -14,8 +14,8 @@ providers in staging and production; ``missing_fallbacks`` reports a shortfall.
 import httpx
 
 from cosmicforge_ai.models.failover import FailoverModel
-from cosmicforge_ai.models.gateway import ChatModel
-from cosmicforge_ai.models.providers.base import OpenAICompatibleModel
+from cosmicforge_ai.models.gateway import ChatModel, EmbeddingModel
+from cosmicforge_ai.models.providers.base import OpenAICompatibleEmbedder, OpenAICompatibleModel
 from cosmicforge_ai.shared.config.settings import Settings
 
 GROQ_URL = "https://api.groq.com/openai/v1"
@@ -67,10 +67,37 @@ def build_routes(settings: Settings, http: httpx.AsyncClient) -> list[ChatModel]
     return routes
 
 
-def build_model(settings: Settings, http: httpx.AsyncClient) -> FailoverModel | None:
-    """The default routing profile, or None when no route is configured."""
+def build_model(
+    settings: Settings, http: httpx.AsyncClient, order: str | None = None
+) -> FailoverModel | None:
+    """A routing profile, or None when no route is configured.
+
+    ``order`` is a comma-separated list of route names ("cpu,groq,openrouter"); only
+    configured routes named in it are used, in that order. None = the default order.
+    """
     routes = build_routes(settings, http)
+    if order is not None:
+        by_name = {route.name: route for route in routes}
+        routes = [by_name[n] for n in (part.strip() for part in order.split(",")) if n in by_name]
     return FailoverModel(routes) if routes else None
+
+
+def build_embedder(settings: Settings, http: httpx.AsyncClient) -> EmbeddingModel | None:
+    """The embedding route for knowledge search, or None (keyword search only)."""
+    if not settings.embedding_base_url:
+        return None
+    return OpenAICompatibleEmbedder(
+        name="embeddings",
+        base_url=settings.embedding_base_url,
+        model=settings.embedding_model,
+        api_key=(
+            settings.embedding_api_key.get_secret_value() if settings.embedding_api_key else None
+        ),
+        http=http,
+        timeout_seconds=settings.model_timeout_seconds,
+        query_prefix=settings.embedding_query_prefix,
+        passage_prefix=settings.embedding_passage_prefix,
+    )
 
 
 def missing_fallbacks(model: FailoverModel | None) -> int:

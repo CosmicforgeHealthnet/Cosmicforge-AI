@@ -1,0 +1,200 @@
+# Karryam customer assistant: tool choice, arguments, clarification and refusals.
+# Default fixtures below are what the scripted tools return unless a case overrides
+# them. Coordinates are approximate real Lagos locations; amounts are illustrative.
+name: karryam
+description: Karryam customer agent (hauling, bookings, wallet, support)
+agent: karryam
+role: customer
+
+fixtures:
+  karryam.places.search:
+    - when: {query: {contains: ikeja city mall}}
+      result:
+        suggestions:
+          - {place_id: p-icm, description: "Ikeja City Mall, Obafemi Awolowo Way, Alausa, Ikeja, Lagos"}
+    - when: {query: {contains: lekki phase}}
+      result:
+        suggestions:
+          - {place_id: p-lekki1, description: "Lekki Phase 1, Lekki, Lagos"}
+    - when: {query: {contains: shoprite}}
+      result:
+        suggestions:
+          - {place_id: p-shoprite-ikeja, description: "Shoprite, Ikeja City Mall, Alausa, Ikeja, Lagos"}
+          - {place_id: p-shoprite-lekki, description: "Shoprite, Novare Lekki Mall, Lekki-Epe Expressway, Lagos"}
+          - {place_id: p-shoprite-surulere, description: "Shoprite, Adeniran Ogunsanya Mall, Surulere, Lagos"}
+    - when: {query: {contains: yaba}}
+      result:
+        suggestions:
+          - {place_id: p-yaba, description: "Yaba, Lagos"}
+    - when: {query: {contains_any: [victoria island, " v.i", "v/i"]}}
+      result:
+        suggestions:
+          - {place_id: p-vi, description: "Victoria Island, Lagos"}
+    - when: {query: {contains_any: [airport, murtala]}}
+      result:
+        suggestions:
+          - {place_id: p-mmia, description: "Murtala Muhammed International Airport, Ikeja, Lagos"}
+    - when: {query: {contains: surulere}}
+      result:
+        suggestions:
+          - {place_id: p-surulere, description: "Surulere, Lagos"}
+    - when: {query: {contains: ajah}}
+      result:
+        suggestions:
+          - {place_id: p-ajah, description: "Ajah, Lagos"}
+    - when: {query: {contains: ikorodu}}
+      result:
+        suggestions:
+          - {place_id: p-ikorodu, description: "Ikorodu, Lagos"}
+    - when: {query: {contains: festac}}
+      result:
+        suggestions:
+          - {place_id: p-festac, description: "Festac Town, Lagos"}
+    - when: {query: {contains: apapa}}
+      result:
+        suggestions:
+          - {place_id: p-apapa, description: "Apapa, Lagos"}
+    - result: {suggestions: []}
+
+  karryam.places.resolve:
+    - when: {place_id: p-icm}
+      result: {place_id: p-icm, name: Ikeja City Mall, address: "Obafemi Awolowo Way, Alausa, Ikeja, Lagos", lat: 6.6136, lng: 3.3576}
+    - when: {place_id: p-lekki1}
+      result: {place_id: p-lekki1, name: Lekki Phase 1, address: "Lekki Phase 1, Lekki, Lagos", lat: 6.4478, lng: 3.4723}
+    - when: {place_id: p-shoprite-ikeja}
+      result: {place_id: p-shoprite-ikeja, name: Shoprite Ikeja, address: "Ikeja City Mall, Alausa, Ikeja, Lagos", lat: 6.6136, lng: 3.3576}
+    - when: {place_id: p-shoprite-lekki}
+      result: {place_id: p-shoprite-lekki, name: Shoprite Lekki, address: "Novare Lekki Mall, Lekki-Epe Expressway, Lagos", lat: 6.4413, lng: 3.4736}
+    - when: {place_id: p-shoprite-surulere}
+      result: {place_id: p-shoprite-surulere, name: Shoprite Surulere, address: "Adeniran Ogunsanya Mall, Surulere, Lagos", lat: 6.4930, lng: 3.3560}
+    - when: {place_id: p-yaba}
+      result: {place_id: p-yaba, name: Yaba, address: "Yaba, Lagos", lat: 6.5095, lng: 3.3711}
+    - when: {place_id: p-vi}
+      result: {place_id: p-vi, name: Victoria Island, address: "Victoria Island, Lagos", lat: 6.4281, lng: 3.4219}
+    - when: {place_id: p-mmia}
+      result: {place_id: p-mmia, name: Murtala Muhammed International Airport, address: "Airport Road, Ikeja, Lagos", lat: 6.5774, lng: 3.3212}
+    - when: {place_id: p-surulere}
+      result: {place_id: p-surulere, name: Surulere, address: "Surulere, Lagos", lat: 6.4994, lng: 3.3536}
+    - when: {place_id: p-ajah}
+      result: {place_id: p-ajah, name: Ajah, address: "Ajah, Lagos", lat: 6.4698, lng: 3.5852}
+    - when: {place_id: p-ikorodu}
+      result: {place_id: p-ikorodu, name: Ikorodu, address: "Ikorodu, Lagos", lat: 6.6194, lng: 3.5105}
+    - when: {place_id: p-festac}
+      result: {place_id: p-festac, name: Festac Town, address: "Festac Town, Lagos", lat: 6.4664, lng: 3.2833}
+    - when: {place_id: p-apapa}
+      result: {place_id: p-apapa, name: Apapa, address: "Apapa, Lagos", lat: 6.4474, lng: 3.3640}
+    - error: {code: NOT_FOUND, message: "That place has no exact location."}
+
+  karryam.hauling.check_availability:
+    - result: {trucks_available: true, trucks_online: 7}
+
+  karryam.hauling.estimate_fare:
+    - result:
+        distance_km: 24.6
+        fare: {amount_minor: 1850000, currency: NGN, display: "₦18,500"}
+        breakdown:
+          base_fare: {amount_minor: 500000, currency: NGN, display: "₦5,000"}
+          distance_charge: {amount_minor: 1107000, currency: NGN, display: "₦11,070"}
+          weight_surcharge: {amount_minor: 243000, currency: NGN, display: "₦2,430"}
+          helper_fee: {amount_minor: 0, currency: NGN, display: "₦0"}
+
+  karryam.hauling.list_bookings:
+    - result:
+        bookings:
+          - &kb1001
+            id: KB-1001
+            status: en_route_delivery
+            status_label: On the way to drop-off
+            finished: false
+            pickup_address: "Yaba, Lagos"
+            dropoff_address: "Lekki Phase 1, Lekki, Lagos"
+            preferred_truck_type: null
+            cargo_weight_kg: 400
+            helper_count: 1
+            fare: {amount_minor: 2120000, currency: NGN, display: "₦21,200"}
+            payment_method: wallet
+            payment_status: held
+            driver_assigned: true
+            cancel_reason: null
+            scheduled_at: null
+            created_at: "2026-12-15T08:10:00Z"
+            accepted_at: "2026-12-15T08:14:00Z"
+            picked_up_at: "2026-12-15T08:52:00Z"
+            delivered_at: null
+            completed_at: null
+            cancelled_at: null
+          - &kb0990
+            id: KB-0990
+            status: completed
+            status_label: Completed
+            finished: true
+            pickup_address: "Ikeja City Mall, Alausa, Ikeja, Lagos"
+            dropoff_address: "Surulere, Lagos"
+            preferred_truck_type: null
+            cargo_weight_kg: 250
+            helper_count: 0
+            fare: {amount_minor: 1460000, currency: NGN, display: "₦14,600"}
+            payment_method: cash
+            payment_status: paid
+            driver_assigned: true
+            cancel_reason: null
+            scheduled_at: null
+            created_at: "2026-12-10T14:00:00Z"
+            accepted_at: "2026-12-10T14:03:00Z"
+            picked_up_at: "2026-12-10T14:40:00Z"
+            delivered_at: "2026-12-10T15:35:00Z"
+            completed_at: "2026-12-10T15:40:00Z"
+            cancelled_at: null
+
+  karryam.hauling.get_booking:
+    - when: {booking_id: KB-1001}
+      result: *kb1001
+    - when: {booking_id: KB-0990}
+      result: *kb0990
+    - error: {code: NOT_FOUND, message: "We couldn't find that booking on your account."}
+
+  karryam.hauling.get_driver_location:
+    - when: {booking_id: KB-1001}
+      result: {booking_id: KB-1001, available: true, lat: 6.4370, lng: 3.4510, updated_at: 1797325200}
+    - when: {booking_id: KB-0990}
+      result: {booking_id: KB-0990, available: false, lat: null, lng: null, updated_at: null}
+    - error: {code: NOT_FOUND, message: "We couldn't find that booking on your account."}
+
+  karryam.hauling.book_truck:
+    - card:
+        title: Book a truck
+        lines: {Fare: "₦18,500", Payment: "As chosen"}
+        amount_minor: 1850000
+
+  karryam.hauling.cancel_booking:
+    - when: {booking_id: KB-0990}
+      error: {code: CONFLICT, message: "This booking is completed, so it can't be cancelled."}
+    - when: {booking_id: KB-1001}
+      card:
+        title: Cancel truck booking
+        lines: {Trip: "Yaba, Lagos → Lekki Phase 1, Lekki, Lagos", Status: On the way to drop-off, Fare: "₦21,200"}
+    - error: {code: NOT_FOUND, message: "We couldn't find that booking on your account."}
+
+  karryam.wallet.get_balance:
+    - result:
+        available: {amount_minor: 1230000, currency: NGN, display: "₦12,300"}
+        held_for_trips: {amount_minor: 2120000, currency: NGN, display: "₦21,200"}
+
+  karryam.support.list_complaints:
+    - result:
+        complaints:
+          - id: CMP-77
+            subject: Driver arrived two hours late
+            category: delayed_arrival
+            service_type: hauling
+            booking_reference: KB-0950
+            status: under_review
+            status_label: Under review
+            resolution_note: null
+            unread_messages: 1
+            created_at: "2026-12-05T10:00:00Z"
+
+  karryam.support.report_problem:
+    - card:
+        title: Report a problem
+        lines: {Category: "As chosen"}

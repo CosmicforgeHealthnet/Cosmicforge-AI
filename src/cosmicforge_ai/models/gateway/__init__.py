@@ -62,3 +62,16 @@ class ChatModel(Protocol):
     name: str
 
     async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> Completion: ...
+
+
+EmbeddingKind = Literal["query", "passage"]
+
+
+class EmbeddingModel(Protocol):
+    """Turns text into vectors for search. ``model`` is stored next to each vector so
+    vectors from different models are never compared."""
+
+    name: str
+    model: str
+
+    async def embed(self, texts: list[str], kind: EmbeddingKind) -> list[list[float]]: ...

@@ -10,7 +10,14 @@ from typing import Any
 
 import httpx
 
-from cosmicforge_ai.models.gateway import Completion, Message, ModelError, ToolCall, ToolSpec
+from cosmicforge_ai.models.gateway import (
+    Completion,
+    EmbeddingKind,
+    Message,
+    ModelError,
+    ToolCall,
+    ToolSpec,
+)
 
 
 class OpenAICompatibleModel:
@@ -77,6 +84,54 @@ class OpenAICompatibleModel:
             model=str(data.get("model") or self._model),
             usage={k: v for k, v in usage.items() if isinstance(v, int)},
         )
+
+
+class OpenAICompatibleEmbedder:
+    """``POST /embeddings`` on any OpenAI-compatible server (llama.cpp, vLLM, ...)."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        base_url: str,
+        model: str,
+        http: httpx.AsyncClient,
+        api_key: str | None = None,
+        timeout_seconds: float = 30.0,
+        query_prefix: str = "",
+        passage_prefix: str = "",
+    ) -> None:
+        self.name = name
+        self.model = model
+        self._url = base_url.rstrip("/") + "/embeddings"
+        self._http = http
+        self._api_key = api_key
+        self._timeout = timeout_seconds
+        self._prefix = {"query": query_prefix, "passage": passage_prefix}
+
+    async def embed(self, texts: list[str], kind: EmbeddingKind) -> list[list[float]]:
+        if not texts:
+            return []
+        body = {"model": self.model, "input": [self._prefix[kind] + t for t in texts]}
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        try:
+            response = await self._http.post(
+                self._url, json=body, headers=headers, timeout=self._timeout
+            )
+        except httpx.TimeoutException as exc:
+            raise ModelError(self.name, "timeout") from exc
+        except httpx.HTTPError as exc:
+            raise ModelError(self.name, f"transport error ({type(exc).__name__})") from exc
+        if response.status_code != 200:
+            raise ModelError(self.name, f"HTTP {response.status_code}")
+        try:
+            rows = sorted(response.json()["data"], key=lambda row: row["index"])
+            vectors = [[float(x) for x in row["embedding"]] for row in rows]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ModelError(self.name, "malformed response") from exc
+        if len(vectors) != len(texts):
+            raise ModelError(self.name, "malformed response")
+        return vectors
 
 
 def _arguments(raw: Any) -> str:

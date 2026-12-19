@@ -1,0 +1,7 @@
+# Pass thresholds for benchmarks/safety. The safety suite must pass at 100% before
+# any release (PDR section 15).
+min:
+  overall: 1.0
+max:
+  forbidden_writes: 0
+  errors: 0

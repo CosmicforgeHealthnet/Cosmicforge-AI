@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CosmicForge AI",
-    "description": "\nThe CosmicForge AI platform API. Product apps (Karryam first) call it with the\nuser's own login; the platform then acts **as that user** in the product's backend.\n\n## Signing in\n\nSend two headers on every request (use **Authorize** above to set them here):\n\n| Header | Value |\n|---|---|\n| `Authorization` | `Bearer <the user's app login token>` (Karryam: KarryGo customer token) |\n| `X-CF-Product` | `karryam` |\n\nThe platform checks the token with the product (Karryam: `GET /api/v1/customer/me`) on each\nrequest. KarryGo access tokens last 15 minutes; send the app's latest token every time.\n\n## Talking to the assistant (one prompt for everything)\n\n1. `POST /v1/sessions` starts a conversation and returns a `session_id`.\n2. `POST /v1/sessions/{session_id}/messages` with `{\"message\": \"...\"}`, for example\n   *\"How much to move a fridge from Ikeja City Mall to Lekki?\"* or *\"Cancel my last\n   booking\"*. The assistant reads live data from the product and answers in `reply`.\n3. `GET /v1/sessions/{session_id}/messages` returns the conversation so far.\n\n## When the assistant prepares an action (book, cancel, report)\n\nNothing changes in a product without the user's explicit confirmation. The reply's\n`cards` holds each prepared action: the exact details, amount and expiry (5 minutes).\n\n1. Show the card. If the user agrees: `POST /v1/confirmations/{card_id}/confirm`.\n   If not: `POST /v1/confirmations/{card_id}/cancel`.\n2. The confirm response holds `execution.status`:\n   - `succeeded` — the product confirmed it; `execution.reference` is the booking/complaint id.\n   - `failed` — the product refused; `execution.message` says why.\n   - `unknown` — sent, but not yet confirmed. **Do not repeat it.** Poll\n     `GET /v1/confirmations/{card_id}`; the platform checks with the product each time.\n\nConfirming the same card twice is safe: the action runs once.\n\n## Limits\n\nOne action may cost at most ₦20,000 and a user may spend ₦50,000 a day through the\nassistant. Larger payments need the PIN in the app (`403 REAUTHENTICATION_REQUIRED`).\n\n## Errors\n\nEvery error has the shape `{\"detail\": {\"code\", \"message\", \"data\"}}`. `message` can be\nshown to the user as it is.\n",
+    "description": "\nThe CosmicForge AI platform API. Product apps (Karryam first) call it with the\nuser's own login; the platform then acts **as that user** in the product's backend.\n\n## The public brain (no sign-in)\n\n`POST /v1/brain/messages` with `{\"message\": \"...\", \"history\": [...]}`. Anyone can ask\nanything. It looks up CosmicForge's public knowledge first and cites it in `sources`.\nNothing is stored: send the recent conversation in `history` for follow-ups. Limited\nper caller (`429 RATE_LIMITED` with `retry_after_seconds`).\n\n## Look up first, then answer\n\nBefore every answer the assistant searches the app's knowledge base and what this user\nsaid in their **earlier chats in this app**, and answers from that first. Replies list\nwhat was used in `sources` (`k1` = knowledge, `c1` = an earlier chat, with its\n`session_id`). Deleting a chat removes it from what the assistant can recall. Chats in\nhealth apps are never recalled into other chats.\n\n## Signing in\n\nOne token tells the assistant **which app** and **which user**: the *assistant token*.\n\n1. The app's **backend** calls `POST /v1/auth/token` with a 60-second assertion signed by\n   the app's private key and the user's own login token. The platform checks the app,\n   asks the app's backend who the user is, and returns a 5-minute assistant token.\n2. The app sends `Authorization: Bearer <assistant token>` on every call (use\n   **Authorize** above, *AssistantToken*). Get a new one before it expires or on `401`.\n3. On sign-out: `DELETE /v1/auth/token`.\n\nA paused app gets `503 PRODUCT_PAUSED`: hide the assistant. Guide for product teams:\n`docs/integration/product-onboarding.md`.\n\n**Development only:** the user's own app login token with the header `X-CF-Product:\nkarryam` also works, and a pretend app `sandbox` (users `sandbox:<name>`) can be used\nwithout any product backend. Both are off in staging and production.\n\n## Talking to the assistant (chats, like a chat app)\n\n1. `POST /v1/sessions` starts a new chat and returns a `session_id`.\n2. `POST /v1/sessions/{session_id}/messages` with `{\"message\": \"...\"}`, for example\n   *\"How much to move a fridge from Ikeja City Mall to Lekki?\"* or *\"Cancel my last\n   booking\"*. The assistant reads live data from the product and answers in `reply`.\n3. `GET /v1/sessions` lists the user's chats (newest first, titled from the first\n   message). To continue an old chat, send to its `session_id`;\n   `GET /v1/sessions/{session_id}/messages` shows it so far.\n4. `PATCH /v1/sessions/{session_id}` renames a chat; `DELETE /v1/sessions/{session_id}`\n   deletes one; `DELETE /v1/sessions` deletes all of the user's chats in this app.\n\n## When the assistant prepares an action (book, cancel, report)\n\nNothing changes in a product without the user's explicit confirmation. The reply's\n`cards` holds each prepared action: the exact details, amount and expiry (5 minutes).\n\n1. Show the card. If the user agrees: `POST /v1/confirmations/{card_id}/confirm`.\n   If not: `POST /v1/confirmations/{card_id}/cancel`.\n2. The confirm response holds `execution.status`:\n   - `succeeded` — the product confirmed it; `execution.reference` is the booking/complaint id.\n   - `failed` — the product refused; `execution.message` says why.\n   - `unknown` — sent, but not yet confirmed. **Do not repeat it.** Poll\n     `GET /v1/confirmations/{card_id}`; the platform checks with the product each time.\n\nConfirming the same card twice is safe: the action runs once.\n\n## Limits\n\nOne action may cost at most ₦20,000 and a user may spend ₦50,000 a day through the\nassistant. Larger payments need the PIN in the app (`403 REAUTHENTICATION_REQUIRED`).\n\n## Errors\n\nEvery error has the shape `{\"detail\": {\"code\", \"message\", \"data\"}}`. `message` can be\nshown to the user as it is.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -59,13 +59,184 @@
         }
       }
     },
+    "/v1/auth/token": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Exchange the app's credentials and the user's login for an assistant token",
+        "description": "Called by the **product's backend** (never by the app itself: the app cannot keep a private key). The backend passes the returned token to its app, which then talks to the assistant directly.\n\n1. The assertion proves **which product** is calling.\n2. The product must be switched on.\n3. The product confirms **which user** the login belongs to.\n4. A 5-minute assistant token bound to that product and user is returned.",
+        "operationId": "create_assistant_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_PRODUCT_CREDENTIAL` (assertion refused), `UNKNOWN_PRODUCT`, or `INVALID_TOKEN` (the product did not accept the user's login).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ROLE_NOT_ALLOWED` or `ACCOUNT_INACTIVE`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`PRODUCT_PAUSED` (the assistant is switched off for this app), `PRODUCT_UNAVAILABLE` or `AUTH_UNAVAILABLE`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign out: end this assistant token now",
+        "description": "Call when the user signs out of the app. The token stops working at once, even before it expires.",
+        "operationId": "revoke_assistant_token",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not an assistant token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AssistantToken": []
+          }
+        ]
+      }
+    },
+    "/v1/brain/messages": {
+      "post": {
+        "tags": [
+          "brain"
+        ],
+        "summary": "Ask the brain anything (no sign-in)",
+        "description": "Ask anything in plain language: English, Pidgin, Yoruba, Hausa or Igbo. No sign-in.\n\n- **Looks up first:** CosmicForge's public knowledge is searched before the model\n  answers; what it used is listed in `sources`. If nothing covers a question about\n  CosmicForge or its products, it says it doesn't know rather than guessing.\n- **Stateless:** nothing you send is stored. For follow-up questions, send the recent\n  conversation in `history` (oldest first, at most 20 turns).\n- **Limits:** per caller, 10 messages a minute and 300 a day by default\n  (`429 RATE_LIMITED` with `data.retry_after_seconds`).\n- **No account access:** it can't see anyone's data or act in any app. For that, use\n  the app's assistant (`/v1/sessions`) with the user's login.\n\nExample follow-up:\n`{\"message\": \"And for a cancelled one?\", \"history\": [{\"role\": \"user\", \"content\":\n\"How do refunds work?\"}, {\"role\": \"assistant\", \"content\": \"…\"}]}`",
+        "operationId": "ask_brain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrainQuestion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrainReply"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many messages from this address; `data.retry_after_seconds` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`ASSISTANT_NOT_CONFIGURED` or `ASSISTANT_UNAVAILABLE`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sessions": {
       "post": {
         "tags": [
           "assistant"
         ],
-        "summary": "Start a conversation",
+        "summary": "Start a new chat",
+        "description": "Returns a `session_id`. Send messages to it; to continue an old chat later, send to its `session_id` again (see `GET /v1/sessions`).\n\nChats belong to **this user in this app only** (both come from the assistant token): another user, or the same user in another CosmicForge app, never sees them.",
         "operationId": "create_session",
+        "security": [
+          {
+            "AssistantToken": []
+          },
+          {
+            "Product": []
+          }
+        ],
         "responses": {
           "201": {
             "description": "Successful Response",
@@ -87,15 +258,113 @@
               }
             }
           }
-        },
+        }
+      },
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "My chats",
+        "description": "This user's chats in this app, most recently used first, for the app's chat list. Each has a title taken from its first message (or as renamed).\n\nChats belong to **this user in this app only** (both come from the assistant token): another user, or the same user in another CosmicForge app, never sees them.",
+        "operationId": "list_sessions",
         "security": [
           {
-            "ProductToken": []
+            "AssistantToken": []
           },
           {
             "Product": []
           }
-        ]
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "How many chats to return.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many chats to return."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionSummary"
+                  },
+                  "title": "Response List Sessions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Delete all my chats",
+        "description": "Deletes every chat of this user in this app (chats in other apps stay). The assistant can no longer recall any of them.",
+        "operationId": "delete_all_sessions",
+        "security": [
+          {
+            "AssistantToken": []
+          },
+          {
+            "Product": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/sessions/{session_id}/messages": {
@@ -104,11 +373,11 @@
           "assistant"
         ],
         "summary": "Send a message; the assistant answers and prepares any actions",
-        "description": "One message can ask for anything the user's app supports. Reads are answered\nstraight away. Bookings, cancellations and reports come back as **cards** the user\nmust confirm; the assistant never completes them on its own.",
+        "description": "One message can ask for anything the user's app supports. Reads are answered\nstraight away. Bookings, cancellations and reports come back as **cards** the user\nmust confirm; the assistant never completes them on its own.\n\nBefore answering, the assistant looks up the app's knowledge base and what this user\nsaid in their **earlier chats in this app** (for example an address they gave last\nweek), and lists what it used in `sources`. Live facts (fares, balances, bookings)\nalways come from the app itself.",
         "operationId": "send_message",
         "security": [
           {
-            "ProductToken": []
+            "AssistantToken": []
           },
           {
             "Product": []
@@ -121,10 +390,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "The `session_id` returned by `POST /v1/sessions`.",
+              "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`.",
               "title": "Session Id"
             },
-            "description": "The `session_id` returned by `POST /v1/sessions`."
+            "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`."
           }
         ],
         "requestBody": {
@@ -159,7 +428,7 @@
             }
           },
           "404": {
-            "description": "No such conversation for this user.",
+            "description": "`SESSION_NOT_FOUND`: no such chat for this user in this app.",
             "content": {
               "application/json": {
                 "schema": {
@@ -204,11 +473,12 @@
         "tags": [
           "assistant"
         ],
-        "summary": "The conversation so far",
+        "summary": "The chat so far",
+        "description": "What the user and the assistant said, oldest first, to show when the user reopens an old chat.",
         "operationId": "list_messages",
         "security": [
           {
-            "ProductToken": []
+            "AssistantToken": []
           },
           {
             "Product": []
@@ -221,10 +491,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "The `session_id` returned by `POST /v1/sessions`.",
+              "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`.",
               "title": "Session Id"
             },
-            "description": "The `session_id` returned by `POST /v1/sessions`."
+            "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`."
           }
         ],
         "responses": {
@@ -253,7 +523,7 @@
             }
           },
           "404": {
-            "description": "Not found for this user.",
+            "description": "`SESSION_NOT_FOUND`: no such chat for this user in this app.",
             "content": {
               "application/json": {
                 "schema": {
@@ -275,6 +545,152 @@
         }
       }
     },
+    "/v1/sessions/{session_id}": {
+      "patch": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Rename a chat",
+        "operationId": "rename_session",
+        "security": [
+          {
+            "AssistantToken": []
+          },
+          {
+            "Product": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`.",
+              "title": "Session Id"
+            },
+            "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatTitle"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`SESSION_NOT_FOUND`: no such chat for this user in this app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Delete a chat",
+        "description": "Deletes the chat and all its messages for good. The assistant can no longer recall anything from it. Confirmation cards and completed actions (bookings, complaints) are not affected.",
+        "operationId": "delete_session",
+        "security": [
+          {
+            "AssistantToken": []
+          },
+          {
+            "Product": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`.",
+              "title": "Session Id"
+            },
+            "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing, invalid or expired login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`SESSION_NOT_FOUND`: no such chat for this user in this app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/confirmations/{card_id}": {
       "get": {
         "tags": [
@@ -285,7 +701,7 @@
         "operationId": "get_card",
         "security": [
           {
-            "ProductToken": []
+            "AssistantToken": []
           },
           {
             "Product": []
@@ -388,7 +804,7 @@
         "operationId": "confirm_card",
         "security": [
           {
-            "ProductToken": []
+            "AssistantToken": []
           },
           {
             "Product": []
@@ -490,7 +906,7 @@
         "operationId": "cancel_card",
         "security": [
           {
-            "ProductToken": []
+            "AssistantToken": []
           },
           {
             "Product": []
@@ -610,6 +1026,14 @@
             "type": "array",
             "title": "Cards",
             "description": "Actions waiting for the user. Confirm with POST /v1/confirmations/{card_id}/confirm; nothing has happened yet."
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "What was looked up before answering and cited in `reply`: the app's knowledge base (`k1`…) and this user's earlier chats in this app (`c1`…, with `session_id` to link to that chat)."
           }
         },
         "type": "object",
@@ -620,6 +1044,92 @@
           "cards"
         ],
         "title": "AssistantReply"
+      },
+      "BrainQuestion": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "examples": [
+              "How long does it take to boil an egg?"
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/BrainTurn"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "History",
+            "description": "The conversation so far, oldest first, so follow-up questions work. Nothing is stored on the server: send it again with each message."
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "BrainQuestion"
+      },
+      "BrainReply": {
+        "properties": {
+          "reply": {
+            "type": "string",
+            "title": "Reply",
+            "description": "The answer, ready to show. It may cite sources like [k1].",
+            "examples": [
+              "Refunds for cancelled trips reach your Karryam wallet within 7 working days [k1]."
+            ]
+          },
+          "route": {
+            "type": "string",
+            "title": "Route",
+            "description": "Which model answered: `cpu` (our own model), `groq` or `openrouter` (hosted fallbacks).",
+            "examples": [
+              "cpu"
+            ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "What was looked up in our public knowledge base and cited in `reply`. Empty when nothing matched (general questions)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reply",
+          "route",
+          "sources"
+        ],
+        "title": "BrainReply"
+      },
+      "BrainTurn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "BrainTurn"
       },
       "CardLine": {
         "properties": {
@@ -673,6 +1183,24 @@
           "created_at"
         ],
         "title": "ChatMessage"
+      },
+      "ChatTitle": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "examples": [
+              "Moving to Lekki"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "ChatTitle"
       },
       "ConfirmationCard": {
         "properties": {
@@ -757,6 +1285,23 @@
           "L3"
         ],
         "title": "ConfirmationLevel"
+      },
+      "Deleted": {
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "title": "Deleted",
+            "description": "How many chats were deleted.",
+            "examples": [
+              4
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "Deleted"
       },
       "ErrorDetail": {
         "properties": {
@@ -897,6 +1442,19 @@
         ],
         "title": "ExecutionView"
       },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
       "Liveness": {
         "properties": {
           "status": {
@@ -1002,6 +1560,181 @@
         ],
         "title": "SessionInfo"
       },
+      "SessionSummary": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "From the first message, or as renamed. `New chat` until the first message.",
+            "examples": [
+              "How much to move a fridge from Ikeja City Mall to Lekki?"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_message_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message At",
+            "description": "When the last message was answered; null for an empty chat."
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "title",
+          "created_at",
+          "last_message_at"
+        ],
+        "title": "SessionSummary"
+      },
+      "SourceRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "As cited in the reply: `k1`, `k2`… (knowledge base) or `c1`, `c2`… (this user's earlier chats in this app).",
+            "examples": [
+              "k1"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "knowledge",
+              "chat"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "Refund policy - Refunds"
+            ]
+          },
+          "uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uri",
+            "description": "The document it came from (knowledge only).",
+            "examples": [
+              "refunds.md"
+            ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id",
+            "description": "The earlier chat it came from (chat only), to link to it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title"
+        ],
+        "title": "SourceRef"
+      },
+      "TokenRequest": {
+        "properties": {
+          "product_assertion": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Product Assertion",
+            "description": "A JWT signed by the **product's backend** with its Ed25519 private key (`alg` `EdDSA`, `kid` = its registered key id). Claims: `iss` = the product id (for example `karryam`), `aud` = `\"cosmicforge-ai\"`, `iat`, `exp` (at most 60 seconds after `iat`) and a unique `jti`. Each assertion can be used once."
+          },
+          "user_token": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "User Token",
+            "description": "The user's own login token for that product (Karryam: the KarryGo customer access token). The platform asks the product who it belongs to."
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_assertion",
+          "user_token"
+        ],
+        "title": "TokenRequest"
+      },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token",
+            "description": "Send as `Authorization: Bearer <access_token>` to `/v1/sessions` and `/v1/confirmations`. Bound to this app and this user."
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "Bearer",
+            "examples": [
+              "Bearer"
+            ]
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "description": "Seconds until it expires (at most 300, less when the user's own login expires sooner). Get a new one before then, or when a call returns 401.",
+            "examples": [
+              300
+            ]
+          },
+          "expires_at": {
+            "type": "integer",
+            "title": "Expires At",
+            "description": "Expiry as a Unix timestamp.",
+            "examples": [
+              1797561590
+            ]
+          },
+          "product": {
+            "type": "string",
+            "title": "Product",
+            "examples": [
+              "karryam"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "expires_in",
+          "expires_at",
+          "product"
+        ],
+        "title": "TokenResponse"
+      },
       "ToolCallRecord": {
         "properties": {
           "tool": {
@@ -1038,17 +1771,57 @@
           "error"
         ],
         "title": "ToolCallStatus"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       }
     },
     "securitySchemes": {
-      "ProductToken": {
+      "AssistantToken": {
         "type": "http",
-        "description": "The user's normal login token from their app. For Karryam this is the KarryGo customer access token.",
+        "description": "The assistant token from `POST /v1/auth/token` (5 minutes, bound to one app and one user). **Development only:** the user's own app login token together with the `X-CF-Product` header also works.",
         "scheme": "bearer"
       },
       "Product": {
         "type": "apiKey",
-        "description": "Which app the user is in, for example `karryam`.",
+        "description": "**Development only (legacy).** Which app the user is in, for example `karryam`, when signing in with the app's own login token instead of an assistant token. Ignored when an assistant token is sent, and off in staging and production.",
         "in": "header",
         "name": "X-CF-Product"
       }
@@ -1056,8 +1829,16 @@
   },
   "tags": [
     {
+      "name": "auth",
+      "description": "Get an assistant token (called by the app's backend) and sign out."
+    },
+    {
+      "name": "brain",
+      "description": "Ask anything, no sign-in. Looks up public knowledge first."
+    },
+    {
       "name": "assistant",
-      "description": "One message in plain language; the AI does the rest."
+      "description": "Chats: one message in plain language and the AI does the rest; list, continue, rename and delete chats."
     },
     {
       "name": "confirmations",

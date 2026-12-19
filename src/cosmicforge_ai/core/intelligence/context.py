@@ -14,7 +14,7 @@ from cosmicforge_ai.tools.registry import AnyTool, ToolRegistry, WriteTool
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 # Versioned prompt per product (configs/agents/<product>.yaml names the same version).
-PROMPTS = {"karryam": "karryam/agent@v0.md"}
+PROMPTS = {"karryam": "karryam/agent@v0.md", "sandbox": "general/assistant@v0.md"}
 
 WRITE_NOTE = (
     " This only prepares a confirmation card for the user to approve; it does not do the action."
@@ -54,6 +54,10 @@ def tool_specs(tools: dict[str, AnyTool]) -> list[ToolSpec]:
         )
         for name, tool in tools.items()
     ]
+
+
+def with_grounding(prompt: str, grounding: str | None) -> str:
+    return f"{prompt}\n\n{grounding}" if grounding else prompt
 
 
 def recent_history(history: list[Message], max_messages: int) -> list[Message]:

@@ -1,0 +1,8 @@
+# Karryam (KarryGo). Reviewed settings; status and public keys are in the database
+# (uv run python -m cosmicforge_ai.products.registry --help).
+id: karryam
+name: Karryam
+tenant: cosmicforge
+data_class: personal_operational
+# Users the assistant serves today. Drivers, truck providers and vendors come later.
+roles: [customer]

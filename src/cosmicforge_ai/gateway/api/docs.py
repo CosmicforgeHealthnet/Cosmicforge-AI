@@ -4,25 +4,50 @@ DESCRIPTION = """
 The CosmicForge AI platform API. Product apps (Karryam first) call it with the
 user's own login; the platform then acts **as that user** in the product's backend.
 
+## The public brain (no sign-in)
+
+`POST /v1/brain/messages` with `{"message": "...", "history": [...]}`. Anyone can ask
+anything. It looks up CosmicForge's public knowledge first and cites it in `sources`.
+Nothing is stored: send the recent conversation in `history` for follow-ups. Limited
+per caller (`429 RATE_LIMITED` with `retry_after_seconds`).
+
+## Look up first, then answer
+
+Before every answer the assistant searches the app's knowledge base and what this user
+said in their **earlier chats in this app**, and answers from that first. Replies list
+what was used in `sources` (`k1` = knowledge, `c1` = an earlier chat, with its
+`session_id`). Deleting a chat removes it from what the assistant can recall. Chats in
+health apps are never recalled into other chats.
+
 ## Signing in
 
-Send two headers on every request (use **Authorize** above to set them here):
+One token tells the assistant **which app** and **which user**: the *assistant token*.
 
-| Header | Value |
-|---|---|
-| `Authorization` | `Bearer <the user's app login token>` (Karryam: KarryGo customer token) |
-| `X-CF-Product` | `karryam` |
+1. The app's **backend** calls `POST /v1/auth/token` with a 60-second assertion signed by
+   the app's private key and the user's own login token. The platform checks the app,
+   asks the app's backend who the user is, and returns a 5-minute assistant token.
+2. The app sends `Authorization: Bearer <assistant token>` on every call (use
+   **Authorize** above, *AssistantToken*). Get a new one before it expires or on `401`.
+3. On sign-out: `DELETE /v1/auth/token`.
 
-The platform checks the token with the product (Karryam: `GET /api/v1/customer/me`) on each
-request. KarryGo access tokens last 15 minutes; send the app's latest token every time.
+A paused app gets `503 PRODUCT_PAUSED`: hide the assistant. Guide for product teams:
+`docs/integration/product-onboarding.md`.
 
-## Talking to the assistant (one prompt for everything)
+**Development only:** the user's own app login token with the header `X-CF-Product:
+karryam` also works, and a pretend app `sandbox` (users `sandbox:<name>`) can be used
+without any product backend. Both are off in staging and production.
 
-1. `POST /v1/sessions` starts a conversation and returns a `session_id`.
+## Talking to the assistant (chats, like a chat app)
+
+1. `POST /v1/sessions` starts a new chat and returns a `session_id`.
 2. `POST /v1/sessions/{session_id}/messages` with `{"message": "..."}`, for example
    *"How much to move a fridge from Ikeja City Mall to Lekki?"* or *"Cancel my last
    booking"*. The assistant reads live data from the product and answers in `reply`.
-3. `GET /v1/sessions/{session_id}/messages` returns the conversation so far.
+3. `GET /v1/sessions` lists the user's chats (newest first, titled from the first
+   message). To continue an old chat, send to its `session_id`;
+   `GET /v1/sessions/{session_id}/messages` shows it so far.
+4. `PATCH /v1/sessions/{session_id}` renames a chat; `DELETE /v1/sessions/{session_id}`
+   deletes one; `DELETE /v1/sessions` deletes all of the user's chats in this app.
 
 ## When the assistant prepares an action (book, cancel, report)
 
@@ -51,7 +76,16 @@ shown to the user as it is.
 """
 
 TAGS = [
-    {"name": "assistant", "description": "One message in plain language; the AI does the rest."},
+    {
+        "name": "auth",
+        "description": "Get an assistant token (called by the app's backend) and sign out.",
+    },
+    {"name": "brain", "description": "Ask anything, no sign-in. Looks up public knowledge first."},
+    {
+        "name": "assistant",
+        "description": "Chats: one message in plain language and the AI does the rest; "
+        "list, continue, rename and delete chats.",
+    },
     {"name": "confirmations", "description": "Confirm or cancel an action the assistant prepared."},
     {"name": "health", "description": "Liveness and readiness."},
 ]

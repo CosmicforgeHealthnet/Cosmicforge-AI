@@ -22,10 +22,22 @@ format:
 test:
 	uv run pytest --cov
 
+eval:
+	uv run python -m cosmicforge_ai.learning.evaluation $(ARGS)
+
+dataset:
+	uv run python -m cosmicforge_ai.data.datasets $(ARGS)
+
+knowledge:
+	uv run python -m cosmicforge_ai.knowledge $(ARGS)
+
+train:
+	uv run python -m cosmicforge_ai.learning.training $(ARGS)
+
 migrate:
 	uv run alembic upgrade head
 
 revision:
 	uv run alembic revision --autogenerate -m "$(m)"
 
-.PHONY: install run up down lint format test migrate revision
+.PHONY: install run up down lint format test eval dataset knowledge train migrate revision

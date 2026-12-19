@@ -1,0 +1,24 @@
+# Knowledge collections (knowledge/, C13). A collection is a set of documents of one
+# product and one data class. Retrieval only ever searches collections the caller
+# may see: the public brain sees `public` and `public_product`; a signed-in user
+# sees those classes for `core` and their own product. `internal` documents are
+# indexed for staff tools later and are never shown to users.
+#
+# Health data never goes into a collection (AGENTS.md principle 5): `health` is not
+# an indexable class, so `policy.allowed()` refuses it.
+#
+# Add documents with:
+#   python -m cosmicforge_ai.knowledge ingest --collection <id> <files or folders>
+collections:
+  - id: cosmicforge-public
+    product: core
+    data_class: public
+    description: Public information about CosmicForge and its products (about, contacts, terms).
+  - id: karryam-help
+    product: karryam
+    data_class: public_product
+    description: Karryam help centre, FAQs and published policies (refunds, cancellations, safety).
+  - id: cosmicforge-internal
+    product: core
+    data_class: internal
+    description: Internal company documents. Indexed for staff tools; never shown to users.

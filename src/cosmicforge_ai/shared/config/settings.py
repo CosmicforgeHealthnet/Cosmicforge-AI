@@ -31,6 +31,28 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     openrouter_model: str | None = None
 
+    # Public brain (/v1/brain): anyone may prompt it without signing in.
+    # Route order for its answers: our own model first, then the hosted fallbacks.
+    brain_route_order: str = "cpu,groq,openrouter"
+    brain_requests_per_minute: int = 10
+    brain_requests_per_day: int = 300
+
+    # Embeddings for knowledge search: any OpenAI-compatible /embeddings
+    # endpoint (for example llama.cpp started with --embedding). Unset = keyword
+    # search only, never faked.
+    embedding_base_url: str | None = None
+    embedding_api_key: SecretStr | None = None
+    embedding_model: str = "multilingual-e5-small"
+    # Some embedding models (the e5 family) expect these prefixes.
+    embedding_query_prefix: str = "query: "
+    embedding_passage_prefix: str = "passage: "
+    # Looked up before every answer: knowledge, and the user's earlier chats in this app.
+    knowledge_passages_per_turn: int = 4
+    # Vector hits further than this (cosine distance) are ignored; None = no cut-off.
+    knowledge_max_distance: float | None = None
+    history_items_per_turn: int = 6
+    grounding_budget_chars: int = 6_000
+
     # Karryam backend (KarryGo services). Defaults match KarryGo's local ports.
     karryam_customer_url: str = "http://localhost:8101/api/v1/customer"
     karryam_hauling_url: str = "http://localhost:8104/api/v1/hauling"
@@ -41,10 +63,35 @@ class Settings(BaseSettings):
     # lookup is switched off (dependency-blocked), never faked.
     google_maps_api_key: SecretStr | None = None
 
+    # Central authentication (security/authentication).
+    # Ed25519 private key (PEM) that signs assistant tokens. Required in staging and
+    # production; in development and CI a temporary key is made at startup (tokens then
+    # stop working when the API restarts).
+    assistant_token_signing_key: SecretStr | None = None
+    assistant_token_ttl_seconds: int = 300  # spec 17.3: delegated user access, 5 minutes max
+    service_assertion_max_age_seconds: int = 60  # spec 17.3: signed service token, 60 seconds
+    # The old way of signing in: the user's own product token plus an X-CF-Product
+    # header. None = on in development and CI only.
+    legacy_product_header_auth: bool | None = None
+    products_config_dir: str = "configs/products"
+    # How long a product's on/off status is cached; a pause takes effect within this.
+    kill_switch_cache_seconds: float = 10.0
+
     # Confirmation cards and spending limits (amounts in kobo).
     confirmation_ttl_seconds: int = 300
     assistant_action_limit_minor: int = 2_000_000  # ₦20,000 per action without reauthentication
     assistant_daily_limit_minor: int = 5_000_000  # ₦50,000 per user per day
+
+    @property
+    def is_development(self) -> bool:
+        """Development and CI: test-only products and conveniences are allowed."""
+        return self.app_env in ("development", "ci")
+
+    @property
+    def legacy_header_auth_enabled(self) -> bool:
+        if self.legacy_product_header_auth is None:
+            return self.is_development
+        return self.legacy_product_header_auth
 
 
 @lru_cache
