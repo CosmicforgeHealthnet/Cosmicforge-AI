@@ -1,0 +1,41 @@
+# Single shared VPS: the whole stack on one host, next to other teams' containers.
+# Own project name = own network, volume and container names. Only nginx is published,
+# and only on localhost; the host's main gateway (or an SSH tunnel) reaches it there.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile models up -d --build
+#
+# The CPU model is ./models/model.gguf (not in Git; downloaded on the server).
+name: cosmicforge-ai
+
+services:
+  postgres:
+    restart: unless-stopped
+    mem_limit: 2g
+
+  valkey:
+    restart: unless-stopped
+    mem_limit: 512m
+
+  api:
+    restart: unless-stopped
+    mem_limit: 1536m
+    environment:
+      CPU_MODEL_BASE_URL: http://cpu-models:8080/v1
+
+  worker:
+    mem_limit: 1g
+    environment:
+      CPU_MODEL_BASE_URL: http://cpu-models:8080/v1
+
+  cpu-models:
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18200:80"
+    volumes:
+      - ./deployments/nginx/cosmicforge-ai.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
