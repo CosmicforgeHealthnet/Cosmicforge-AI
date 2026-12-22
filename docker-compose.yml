@@ -51,8 +51,10 @@ services:
     # A small open model on the CPU (for example Qwen3-4B as GGUF in ./models/model.gguf):
     # the assistant's fallback model route. Set CPU_MODEL_BASE_URL=http://localhost:8080/v1.
     # --jinja turns on the model's chat template, which tool calling needs.
+    # -c 8192 caps the context: the default is the model's full context, which needs
+    # more memory than the 3 GB limit and gets the server killed while loading.
     image: ghcr.io/ggml-org/llama.cpp:server
-    command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8080", "--jinja"]
+    command: ["-m", "/models/model.gguf", "--host", "0.0.0.0", "--port", "8080", "--jinja", "-c", "8192"]
     volumes:
       - ./models:/models:ro
     deploy:
