@@ -46,6 +46,14 @@ services:
 
   cpu-models:
     restart: unless-stopped
+    # 6 of the server's 8 cores (load from the other stacks is about 1.5), and as many
+    # threads as cores: llama.cpp otherwise starts one thread per host core and they
+    # stall each other inside a smaller CPU limit. 4 GB leaves room above the model.
+    deploy:
+      resources:
+        limits: { cpus: "6", memory: 4g }
+    environment:
+      LLAMA_ARG_THREADS: "6"
     networks:
       models:
         aliases: [cosmicforge-cpu-models]
