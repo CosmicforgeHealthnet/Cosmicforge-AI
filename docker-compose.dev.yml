@@ -9,6 +9,16 @@ services:
     command: ["uvicorn", "cosmicforge_ai.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     volumes:
       - ./src:/app/src
+  worker:
+    volumes:
+      - ./src:/app/src
+    environment:
+      SANDBOX_BACKEND_URL: http://sandbox-mock:8190
+  sandbox-mock:
+    # The pretend "sandbox" product, for testing writes without a real product.
+    build: .
+    command: ["uvicorn", "cosmicforge_ai.products.sandbox.mock_backend:app", "--host", "0.0.0.0", "--port", "8190"]
+    ports: ["8190:8190"]
   minio:
     image: minio/minio:latest
     command: ["server", "/data", "--console-address", ":9001"]

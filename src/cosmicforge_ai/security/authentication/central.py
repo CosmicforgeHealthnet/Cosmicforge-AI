@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 from cosmicforge_ai.products import registry
 from cosmicforge_ai.products.registry.config import ProductConfig, load_configs
+from cosmicforge_ai.security import kill_switches
 from cosmicforge_ai.security.authentication import (
     AuthenticationError,
     AuthFailure,
@@ -44,6 +45,7 @@ from cosmicforge_ai.security.authentication.assistant_tokens import (
 from cosmicforge_ai.security.authentication.service_tokens import ServiceAssertions
 from cosmicforge_ai.security.kill_switches import ProductSwitch
 from cosmicforge_ai.shared.config.settings import Settings
+from cosmicforge_ai.shared.errors import PlatformError
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +87,11 @@ class CentralAuth:
         )
         return issued
 
+    async def product(self, product_assertion: str) -> str:
+        """The product a backend's signed assertion proves (single use, 60 s). For
+        product-to-platform calls that act for no user, such as usage reports."""
+        return await self._assertions.verify(product_assertion)
+
     async def principal(self, bearer: str | None, product_header: str | None) -> ProductPrincipal:
         """The verified caller of an assistant API request."""
         if not bearer:
@@ -101,6 +108,17 @@ class CentralAuth:
             principal = await self._tokens.verify(bearer)
         await self._switch.ensure_enabled(principal.product)
         return principal
+
+    async def serving_state(self, product: str) -> str:
+        """For ``GET /v1/status``: available, read_only, paused or unavailable. Raises
+        ``UNKNOWN_PRODUCT`` for a product that isn't connected."""
+        try:
+            await self._switch.ensure_enabled(product)
+        except PlatformError as exc:
+            if exc.code == "UNKNOWN_PRODUCT":
+                raise
+            return "unavailable" if exc.code == "ASSISTANT_UNAVAILABLE" else "paused"
+        return kill_switches.board().state(product)
 
     async def sign_out(self, bearer: str | None) -> None:
         if not bearer:

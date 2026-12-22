@@ -31,6 +31,22 @@ services:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
 
+  worker:
+    # Runs durable workflows (confirmed writes) with DBOS; see docs/core/durable-writes.md.
+    # Start it before the API takes actions: it creates DBOS's tables on first start.
+    # Each worker needs its own fixed WORKER_ID so a restart recovers its workflows.
+    build: .
+    env_file: .env
+    command: ["python", "-m", "cosmicforge_ai.workers"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://cosmicforge:${POSTGRES_PASSWORD:-cosmicforge}@postgres:5432/cosmicforge_ai
+      VALKEY_URL: redis://valkey:6379/0
+      WORKER_ID: ${WORKER_ID:-worker-1}
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+    restart: unless-stopped
+
   cpu-models:
     # A small open model on the CPU (for example Qwen3-4B as GGUF in ./models/model.gguf):
     # the assistant's fallback model route. Set CPU_MODEL_BASE_URL=http://localhost:8080/v1.

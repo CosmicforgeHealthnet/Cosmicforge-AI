@@ -20,7 +20,7 @@ question ──► look up (code, not the model) ──► model answers from wh
 | Tools | none | the user's own product tools (writes become confirmation cards) |
 | Knowledge | public material of every product | `core` + the user's own product |
 | Chat history | none (the caller sends recent turns; nothing stored) | every chat kept, per user and product; earlier chats recalled |
-| Model order | `BRAIN_ROUTE_ORDER` (own model first) | default routing profile |
+| Model order | `BRAIN_ROUTE_ORDER` (own model first) | `CHAT_ROUTE_ORDER` (own model first) |
 | Limits | per caller, Valkey (`security/abuse`) | the product's login |
 
 ## Chat history (`gateway/sessions`, C02 / C15)

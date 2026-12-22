@@ -39,6 +39,8 @@ class ConfirmationRow(Base):
     binding_hash: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(20))
     replaced_by: Mapped[str | None] = mapped_column(String(36))
+    # The chat the card came from, so the action's progress is streamed there.
+    session_id: Mapped[str | None] = mapped_column(String(36))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

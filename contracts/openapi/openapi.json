@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CosmicForge AI",
-    "description": "\nThe CosmicForge AI platform API. Product apps (Karryam first) call it with the\nuser's own login; the platform then acts **as that user** in the product's backend.\n\n## The public brain (no sign-in)\n\n`POST /v1/brain/messages` with `{\"message\": \"...\", \"history\": [...]}`. Anyone can ask\nanything. It looks up CosmicForge's public knowledge first and cites it in `sources`.\nNothing is stored: send the recent conversation in `history` for follow-ups. Limited\nper caller (`429 RATE_LIMITED` with `retry_after_seconds`).\n\n## Look up first, then answer\n\nBefore every answer the assistant searches the app's knowledge base and what this user\nsaid in their **earlier chats in this app**, and answers from that first. Replies list\nwhat was used in `sources` (`k1` = knowledge, `c1` = an earlier chat, with its\n`session_id`). Deleting a chat removes it from what the assistant can recall. Chats in\nhealth apps are never recalled into other chats.\n\n## Signing in\n\nOne token tells the assistant **which app** and **which user**: the *assistant token*.\n\n1. The app's **backend** calls `POST /v1/auth/token` with a 60-second assertion signed by\n   the app's private key and the user's own login token. The platform checks the app,\n   asks the app's backend who the user is, and returns a 5-minute assistant token.\n2. The app sends `Authorization: Bearer <assistant token>` on every call (use\n   **Authorize** above, *AssistantToken*). Get a new one before it expires or on `401`.\n3. On sign-out: `DELETE /v1/auth/token`.\n\nA paused app gets `503 PRODUCT_PAUSED`: hide the assistant. Guide for product teams:\n`docs/integration/product-onboarding.md`.\n\n**Development only:** the user's own app login token with the header `X-CF-Product:\nkarryam` also works, and a pretend app `sandbox` (users `sandbox:<name>`) can be used\nwithout any product backend. Both are off in staging and production.\n\n## Talking to the assistant (chats, like a chat app)\n\n1. `POST /v1/sessions` starts a new chat and returns a `session_id`.\n2. `POST /v1/sessions/{session_id}/messages` with `{\"message\": \"...\"}`, for example\n   *\"How much to move a fridge from Ikeja City Mall to Lekki?\"* or *\"Cancel my last\n   booking\"*. The assistant reads live data from the product and answers in `reply`.\n3. `GET /v1/sessions` lists the user's chats (newest first, titled from the first\n   message). To continue an old chat, send to its `session_id`;\n   `GET /v1/sessions/{session_id}/messages` shows it so far.\n4. `PATCH /v1/sessions/{session_id}` renames a chat; `DELETE /v1/sessions/{session_id}`\n   deletes one; `DELETE /v1/sessions` deletes all of the user's chats in this app.\n\n## When the assistant prepares an action (book, cancel, report)\n\nNothing changes in a product without the user's explicit confirmation. The reply's\n`cards` holds each prepared action: the exact details, amount and expiry (5 minutes).\n\n1. Show the card. If the user agrees: `POST /v1/confirmations/{card_id}/confirm`.\n   If not: `POST /v1/confirmations/{card_id}/cancel`.\n2. The confirm response holds `execution.status`:\n   - `succeeded` — the product confirmed it; `execution.reference` is the booking/complaint id.\n   - `failed` — the product refused; `execution.message` says why.\n   - `unknown` — sent, but not yet confirmed. **Do not repeat it.** Poll\n     `GET /v1/confirmations/{card_id}`; the platform checks with the product each time.\n\nConfirming the same card twice is safe: the action runs once.\n\n## Limits\n\nOne action may cost at most ₦20,000 and a user may spend ₦50,000 a day through the\nassistant. Larger payments need the PIN in the app (`403 REAUTHENTICATION_REQUIRED`).\n\n## Errors\n\nEvery error has the shape `{\"detail\": {\"code\", \"message\", \"data\"}}`. `message` can be\nshown to the user as it is.\n",
+    "description": "\nThe CosmicForge AI platform API. Product apps (Karryam first) call it with the\nuser's own login; the platform then acts **as that user** in the product's backend.\n\n## The public brain (no sign-in)\n\n`POST /v1/brain/messages` with `{\"message\": \"...\", \"history\": [...]}`. Anyone can ask\nanything. It looks up CosmicForge's public knowledge first and cites it in `sources`.\nNothing is stored: send the recent conversation in `history` for follow-ups. Limited\nper caller (`429 RATE_LIMITED` with `retry_after_seconds`).\n\n## Streaming (answers appear as they are written)\n\nSending a message (`POST /v1/sessions/{session_id}/messages`, `POST /v1/brain/messages`)\nreturns **Server-Sent Events** by default: `message.started`, `tool.started` /\n`tool.completed`, `message.delta` (text as it is written), `confirmation.required`, then\n`message.completed` with the whole reply (or `error`). Every chat event has an `id` (its\nnumber in the chat). Keep `GET /v1/sessions/{session_id}/stream` open while the chat is on\nscreen: it carries action progress (`workflow.progress`, `workflow.completed` with the\nreference) and, after a dropped connection, replays what was missed from `Last-Event-ID`\n(kept 24 hours). It never repeats an action. Send `Accept: application/json` for one JSON\nreply instead (Swagger's \"Try it out\" does). Guide: `docs/api/streaming.md`; a working\nexample is at `/demo` in development.\n\n## Look up first, then answer\n\nBefore every answer the assistant searches the app's knowledge base and what this user\nsaid in their **earlier chats in this app**, and answers from that first. Replies list\nwhat was used in `sources` (`k1` = knowledge, `c1` = an earlier chat, with its\n`session_id`). Deleting a chat removes it from what the assistant can recall. Chats in\nhealth apps are never recalled into other chats.\n\n## Signing in\n\nOne token tells the assistant **which app** and **which user**: the *assistant token*.\n\n1. The app's **backend** calls `POST /v1/auth/token` with a 60-second assertion signed by\n   the app's private key and the user's own login token. The platform checks the app,\n   asks the app's backend who the user is, and returns a 5-minute assistant token.\n2. The app sends `Authorization: Bearer <assistant token>` on every call (use\n   **Authorize** above, *AssistantToken*). Get a new one before it expires or on `401`.\n3. On sign-out: `DELETE /v1/auth/token`.\n\nA paused app gets `503 PRODUCT_PAUSED`: hide the assistant. Guide for product teams:\n`docs/integration/product-onboarding.md`.\n\n**Development only:** the user's own app login token with the header `X-CF-Product:\nkarryam` also works, and a pretend app `sandbox` (users `sandbox:<name>`) can be used\nwithout any product backend. Both are off in staging and production.\n\n## Talking to the assistant (chats, like a chat app)\n\n1. `POST /v1/sessions` starts a new chat and returns a `session_id`.\n2. `POST /v1/sessions/{session_id}/messages` with `{\"message\": \"...\"}`, for example\n   *\"How much to move a fridge from Ikeja City Mall to Lekki?\"* or *\"Cancel my last\n   booking\"*. The assistant reads live data from the product and answers in `reply`.\n3. `GET /v1/sessions` lists the user's chats (newest first, titled from the first\n   message). To continue an old chat, send to its `session_id`;\n   `GET /v1/sessions/{session_id}/messages` shows it so far.\n4. `PATCH /v1/sessions/{session_id}` renames a chat; `DELETE /v1/sessions/{session_id}`\n   deletes one; `DELETE /v1/sessions` deletes all of the user's chats in this app.\n\n## When the assistant prepares an action (book, cancel, report)\n\nNothing changes in a product without the user's explicit confirmation. The reply's\n`cards` holds each prepared action: the exact details, amount and expiry (5 minutes).\n\n1. Show the card. If the user agrees: `POST /v1/confirmations/{card_id}/confirm`.\n   If not: `POST /v1/confirmations/{card_id}/cancel`.\n2. The confirm response holds `execution.status`:\n   - `succeeded` — the product confirmed it; `execution.reference` is the booking/complaint id.\n   - `failed` — the product refused; `execution.message` says why.\n   - `unknown` — sent, but not yet confirmed. **Do not repeat it.** Poll\n     `GET /v1/confirmations/{card_id}`; the platform checks with the product each time.\n\nConfirming the same card twice is safe: the action runs once.\n\n## Limits\n\nOne action may cost at most ₦20,000 and a user may spend ₦50,000 a day through the\nassistant. Larger payments need the PIN in the app (`403 REAUTHENTICATION_REQUIRED`).\n\nEach app has a daily AI budget set by HQ. When it is used up, new messages get\n`429 PRODUCT_BUDGET_REACHED` until tomorrow (Lagos time).\n\n## Usage (for charging your users)\n\nEvery model call is metered per app, user, day and model. An app's **backend** reads its\nown usage with `GET /v1/usage` (signed assertion, as for `POST /v1/auth/token`).\n\n## Errors\n\nEvery error has the shape `{\"detail\": {\"code\", \"message\", \"data\"}}`. `message` can be\nshown to the user as it is.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -52,6 +52,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Is the assistant available in this app?",
+        "description": "Apps call this before showing the assistant, to hide it when it is paused or to grey out actions when it is read-only. Shows only the state: never why, who, or which other switches are on. Changes appear within about 10 seconds.",
+        "operationId": "assistant_status",
+        "parameters": [
+          {
+            "name": "product",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "examples": [
+                "karryam"
+              ],
+              "title": "Product"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNKNOWN_PRODUCT`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -165,7 +223,7 @@
           "brain"
         ],
         "summary": "Ask the brain anything (no sign-in)",
-        "description": "Ask anything in plain language: English, Pidgin, Yoruba, Hausa or Igbo. No sign-in.\n\n- **Looks up first:** CosmicForge's public knowledge is searched before the model\n  answers; what it used is listed in `sources`. If nothing covers a question about\n  CosmicForge or its products, it says it doesn't know rather than guessing.\n- **Stateless:** nothing you send is stored. For follow-up questions, send the recent\n  conversation in `history` (oldest first, at most 20 turns).\n- **Limits:** per caller, 10 messages a minute and 300 a day by default\n  (`429 RATE_LIMITED` with `data.retry_after_seconds`).\n- **No account access:** it can't see anyone's data or act in any app. For that, use\n  the app's assistant (`/v1/sessions`) with the user's login.\n\nExample follow-up:\n`{\"message\": \"And for a cancelled one?\", \"history\": [{\"role\": \"user\", \"content\":\n\"How do refunds work?\"}, {\"role\": \"assistant\", \"content\": \"…\"}]}`",
+        "description": "Ask anything in plain language: English, Pidgin, Yoruba, Hausa or Igbo. No sign-in.\n\n- **Looks up first:** CosmicForge's public knowledge is searched before the model\n  answers; what it used is listed in `sources`. If nothing covers a question about\n  CosmicForge or its products, it says it doesn't know rather than guessing.\n- **Stateless:** nothing you send is stored. For follow-up questions, send the recent\n  conversation in `history` (oldest first, at most 20 turns).\n- **Limits:** per caller, 10 messages a minute and 300 a day by default\n  (`429 RATE_LIMITED` with `data.retry_after_seconds`).\n- **No account access:** it can't see anyone's data or act in any app. For that, use\n  the app's assistant (`/v1/sessions`) with the user's login.\n- **Streams by default:** `message.started`, `message.delta` (text as it is written),\n  then `message.completed` with `reply`, `route` and `sources` (or `error`). Nothing is\n  stored, so there is no replay: if the connection drops, ask again. Send\n  `Accept: application/json` for one JSON reply instead.\n\nExample follow-up:\n`{\"message\": \"And for a cancelled one?\", \"history\": [{\"role\": \"user\", \"content\":\n\"How do refunds work?\"}, {\"role\": \"assistant\", \"content\": \"…\"}]}`",
         "operationId": "ask_brain",
         "requestBody": {
           "content": {
@@ -179,12 +237,18 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "By default a stream of Server-Sent Events. Send `Accept: application/json` for the whole answer as one JSON object.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BrainReply"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "event: message.started\ndata: {}\n\nevent: message.delta\ndata: {\"text\":\"Boil it for 9 to 12 minutes \"}\n\nevent: message.completed\ndata: {\"reply\":\"Boil it for 9 to 12 minutes for a firm yolk.\",\"route\":\"cpu\",\"sources\":[]}"
               }
             }
           },
@@ -237,13 +301,34 @@
             "Product": []
           }
         ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional. A unique value per user action (for example a UUID made when the user taps Send). If the app sends the same request again with the same key, for example after a dropped connection, it gets the first response back instead of the action happening twice. Kept for 24 hours.",
+              "title": "Idempotency-Key"
+            },
+            "description": "Optional. A unique value per user action (for example a UUID made when the user taps Send). If the app sends the same request again with the same key, for example after a dropped connection, it gets the first response back instead of the action happening twice. Kept for 24 hours."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionInfo"
+                  "$ref": "#/components/schemas/cosmicforge_ai__gateway__sessions__SessionInfo"
                 }
               }
             }
@@ -254,6 +339,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -373,7 +468,7 @@
           "assistant"
         ],
         "summary": "Send a message; the assistant answers and prepares any actions",
-        "description": "One message can ask for anything the user's app supports. Reads are answered\nstraight away. Bookings, cancellations and reports come back as **cards** the user\nmust confirm; the assistant never completes them on its own.\n\nBefore answering, the assistant looks up the app's knowledge base and what this user\nsaid in their **earlier chats in this app** (for example an address they gave last\nweek), and lists what it used in `sources`. Live facts (fares, balances, bookings)\nalways come from the app itself.",
+        "description": "One message can ask for anything the user's app supports. Reads are answered\nstraight away. Bookings, cancellations and reports come back as **cards** the user\nmust confirm; the assistant never completes them on its own.\n\n**Streams by default** (Server-Sent Events): `message.started`, `tool.started` /\n`tool.completed`, `message.delta` (text as it is written), `confirmation.required`,\nthen `message.completed` with the whole reply (or `error`), and the response ends. The\nanswer is produced in the background: if the connection drops, it still finishes;\nreconnect with `GET /v1/sessions/{session_id}/stream` and `Last-Event-ID` to get what\nwas missed. Send `Accept: application/json` to get the whole reply as JSON instead.\n\nBefore answering, the assistant looks up the app's knowledge base and what this user\nsaid in their **earlier chats in this app**, and lists what it used in `sources`. Live\nfacts (fares, balances, bookings) always come from the app itself.\n\nSend an `Idempotency-Key`: if the same request is sent again (for example the app\nwasn't sure it arrived), the first answer is returned or replayed instead of asking\nthe assistant twice.",
         "operationId": "send_message",
         "security": [
           {
@@ -394,6 +489,25 @@
               "title": "Session Id"
             },
             "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional. A unique value per user action (for example a UUID made when the user taps Send). If the app sends the same request again with the same key, for example after a dropped connection, it gets the first response back instead of the action happening twice. Kept for 24 hours.",
+              "title": "Idempotency-Key"
+            },
+            "description": "Optional. A unique value per user action (for example a UUID made when the user taps Send). If the app sends the same request again with the same key, for example after a dropped connection, it gets the first response back instead of the action happening twice. Kept for 24 hours."
           }
         ],
         "requestBody": {
@@ -408,12 +522,18 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "By default a stream of Server-Sent Events. Send `Accept: application/json` for the whole answer as one JSON object.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AssistantReply"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "id: 42\nevent: message.started\ndata: {\"seq\":42,\"type\":\"message.started\",\"turn_id\":\"t…\",\"data\":{…}, …}\n\nid: 43\nevent: message.delta\ndata: {\"seq\":43,\"type\":\"message.delta\",\"data\":{\"text\":\"That is ₦3,000 \"}, …}\n\nid: 44\nevent: confirmation.required\ndata: {\"seq\":44,\"type\":\"confirmation.required\",\"data\":{\"card_id\":\"…\", …}, …}\n\nid: 45\nevent: message.completed\ndata: {\"seq\":45,\"type\":\"message.completed\",\"data\":{\"reply\":\"…\",\"cards\":[…]}, …}"
               }
             }
           },
@@ -449,6 +569,16 @@
           },
           "422": {
             "description": "The request is invalid (`VALIDATION_FAILED`); `data.errors` lists each field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`PRODUCT_BUDGET_REACHED`: this app has used today's AI budget; the assistant works again tomorrow (Lagos time).",
             "content": {
               "application/json": {
                 "schema": {
@@ -538,6 +668,129 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}/stream": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Live events of a chat, with replay",
+        "description": "Keep this open while the chat is on screen. It carries everything that happens in\nthe chat: answers (also those sent from another device), **progress of confirmed\nactions** (`workflow.progress`, `workflow.completed` with the reference,\n`workflow.failed`, `confirmation.expired`) and `safety.notice`. A `: heartbeat` comment\nevery 15 seconds keeps it open.\n\nEvery event has `id` = its sequence number in the chat (no gaps). After a dropped\nconnection, reconnect with `Last-Event-ID`: only what was missed is sent. This only\nreads what happened: reconnecting never runs an action again.",
+        "operationId": "stream_session",
+        "security": [
+          {
+            "AssistantToken": []
+          },
+          {
+            "Product": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`.",
+              "title": "Session Id"
+            },
+            "description": "The `session_id` from `POST /v1/sessions` or `GET /v1/sessions`."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Same as `Last-Event-ID`, for clients that can't set headers.",
+              "title": "After"
+            },
+            "description": "Same as `Last-Event-ID`, for clients that can't set headers."
+          },
+          {
+            "name": "follow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "`false`: send what is stored after the given id, then end.",
+              "default": true,
+              "title": "Follow"
+            },
+            "description": "`false`: send what is stored after the given id, then end."
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `id` of the last event the app received. Everything after it is sent first (events are kept 24 hours), then new ones as they happen.",
+              "title": "Last-Event-Id"
+            },
+            "description": "The `id` of the last event the app received. Everything after it is sent first (events are kept 24 hours), then new ones as they happen."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "By default a stream of Server-Sent Events. Send `Accept: application/json` for the whole answer as one JSON object.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "id: 43\nevent: workflow.progress\ndata: {\"seq\":43,\"type\":\"workflow.progress\",\"data\":{\"state\":\"executing\",\"message\":\"Doing it now…\"}, …}\n\n: heartbeat"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired login.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`SESSION_NOT_FOUND`: no such chat for this user in this app.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -800,7 +1053,7 @@
           "confirmations"
         ],
         "summary": "The user confirms: carry out the action exactly once",
-        "description": "Safe to repeat: confirming the same card again returns the same result and never runs\nthe action twice.\n\nBefore acting, the live facts (price, availability, wallet balance, booking state) are read\nagain. If anything material changed, the card is voided and this returns **409\n`CARD_CHANGED`** with the replacement card in `detail.data.card` for the user to review.\n\nThe response's `execution.status` is `succeeded`, `failed`, or `unknown` (sent but not yet\nconfirmed by the product; poll `GET /v1/confirmations/{card_id}` and never repeat the action).",
+        "description": "Safe to repeat: confirming the same card again returns the same result and never runs\nthe action twice.\n\nBefore acting, the live facts (price, availability, wallet balance, booking state) are read\nagain. If anything material changed, the card is voided and this returns **409\n`CARD_CHANGED`** with the replacement card in `detail.data.card` for the user to review.\n\nThe action then runs in the background and survives server restarts. This waits up to\nabout 25 seconds for it. The response's `execution.status` is:\n\n- `succeeded`: done, and confirmed by the product (read back after it was sent);\n- `failed`: not done; `execution.message` says why;\n- `executing`: still running; poll `GET /v1/confirmations/{card_id}`;\n- `unknown`: sent, but the product hasn't confirmed it yet. It is being checked\n  automatically for up to a day. Poll `GET /v1/confirmations/{card_id}` and **never repeat\n  the action**.",
         "operationId": "confirm_card",
         "security": [
           {
@@ -998,15 +1251,2256 @@
           }
         }
       }
+    },
+    "/v1/usage": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "This product's model usage (for charging its users)",
+        "description": "Called by the **product's backend** with a fresh signed assertion in `Authorization: Bearer <assertion>` (the same kind used for `POST /v1/auth/token`; single use, 60 seconds). Only that product's usage is returned.\n\nGroup by `account` to charge each user, `day` for a trend, `model` or `purpose`. Cost is at the provider's list price; how much to charge is the product's decision.",
+        "operationId": "product_usage",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "account",
+                "day",
+                "model",
+                "purpose"
+              ],
+              "type": "string",
+              "default": "day",
+              "title": "Group By"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: 7 days ago.",
+              "title": "Since"
+            },
+            "description": "Default: 7 days ago."
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: now.",
+              "title": "Until"
+            },
+            "description": "Default: now."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_PRODUCT_CREDENTIAL`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`INVALID_RANGE`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/auth/login": {
+      "post": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "Step 1: email and password",
+        "description": "Returns a 5-minute challenge for step 2. A wrong email, wrong password and a locked\naccount all give the same answer. Repeated failures lock the account for a while.",
+        "operationId": "admin_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/auth/login/mfa": {
+      "post": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "Step 2: authenticator code",
+        "operationId": "admin_login_mfa",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginMfaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/auth/session": {
+      "get": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "Who am I",
+        "operationId": "admin_session",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/cosmicforge_ai__gateway__api__routers__admin__SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/auth/step-up": {
+      "post": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "Confirm with your authenticator (unlocks R2+ for 5 minutes)",
+        "operationId": "admin_step_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/cosmicforge_ai__gateway__api__routers__admin__SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/auth/logout": {
+      "post": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "Sign out",
+        "operationId": "admin_logout",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/auth/logout-all": {
+      "post": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "Sign out everywhere",
+        "operationId": "admin_logout_all",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/auth/password": {
+      "post": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "Change your password (ends your other sessions)",
+        "operationId": "admin_change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/auth/setup": {
+      "post": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "New staff, step 1: set a password, get the authenticator secret",
+        "description": "Uses the one-time `setup_token` from an approved invitation or MFA reset.",
+        "operationId": "admin_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolmentOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/auth/setup/confirm": {
+      "post": {
+        "tags": [
+          "admin: sign-in"
+        ],
+        "summary": "New staff, step 2: confirm the authenticator; get recovery codes",
+        "operationId": "admin_setup_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodesOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/kill-switches": {
+      "get": {
+        "tags": [
+          "admin: kill switches"
+        ],
+        "summary": "Switches that are on (R0)",
+        "operationId": "admin_list_switches",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SwitchOut"
+                  },
+                  "type": "array",
+                  "title": "Response Admin List Switches"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin: kill switches"
+        ],
+        "summary": "Turn a kill switch ON: stop something now (R2)",
+        "description": "Takes effect on every server and worker within seconds (at most 10). Scopes:\n`platform` (the whole AI), `writes` (read-only mode), `product`, `provider`, `model`,\n`tool`, `agent`. Needs the operator role and an authenticator check in the last 5 min.",
+        "operationId": "admin_switch_on",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/kill-switches/{switch_id}/off": {
+      "post": {
+        "tags": [
+          "admin: kill switches"
+        ],
+        "summary": "Ask to turn a switch OFF again (R3: someone else approves)",
+        "operationId": "admin_switch_off",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "switch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Switch Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/kill-switches/history": {
+      "get": {
+        "tags": [
+          "admin: kill switches"
+        ],
+        "summary": "Every switch change (R0)",
+        "operationId": "admin_switch_history",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditOut"
+                  },
+                  "title": "Response Admin Switch History"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/approvals": {
+      "get": {
+        "tags": [
+          "admin: approvals"
+        ],
+        "summary": "Requests (default: pending)",
+        "operationId": "admin_list_approvals",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "pending"
+              ],
+              "default": "pending",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApprovalOut"
+                  },
+                  "title": "Response Admin List Approvals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/approvals/{approval_id}/approve": {
+      "post": {
+        "tags": [
+          "admin: approvals"
+        ],
+        "summary": "Approve and carry out (someone other than the requester)",
+        "operationId": "admin_approve",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalDecision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/approvals/{approval_id}/reject": {
+      "post": {
+        "tags": [
+          "admin: approvals"
+        ],
+        "summary": "Reject",
+        "operationId": "admin_reject",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/staff": {
+      "get": {
+        "tags": [
+          "admin: staff"
+        ],
+        "summary": "Staff accounts",
+        "operationId": "admin_list_staff",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StaffOut"
+                  },
+                  "type": "array",
+                  "title": "Response Admin List Staff"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin: staff"
+        ],
+        "summary": "Invite (R3: someone else approves)",
+        "operationId": "admin_invite_staff",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/staff/{staff_id}/role": {
+      "post": {
+        "tags": [
+          "admin: staff"
+        ],
+        "summary": "Change role (R3)",
+        "operationId": "admin_staff_role",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "staff_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Staff Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/staff/{staff_id}/disable": {
+      "post": {
+        "tags": [
+          "admin: staff"
+        ],
+        "summary": "Disable now (R2): ends their sessions",
+        "operationId": "admin_staff_disable",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "staff_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Staff Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/staff/{staff_id}/enable": {
+      "post": {
+        "tags": [
+          "admin: staff"
+        ],
+        "summary": "Re-enable (R3)",
+        "operationId": "admin_staff_enable",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "staff_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Staff Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/staff/{staff_id}/reset-mfa": {
+      "post": {
+        "tags": [
+          "admin: staff"
+        ],
+        "summary": "Reset MFA (R3)",
+        "operationId": "admin_staff_reset_mfa",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "staff_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Staff Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "admin: audit"
+        ],
+        "summary": "Audit log (R1: say why; your read is recorded)",
+        "operationId": "admin_audit",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "justification",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 300,
+              "title": "Justification"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "kill_switch."
+              ],
+              "title": "Action"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditOut"
+                  },
+                  "title": "Response Admin Audit"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/audit/verify": {
+      "get": {
+        "tags": [
+          "admin: audit"
+        ],
+        "summary": "Check the audit log hasn't been tampered with",
+        "operationId": "admin_audit_verify",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/usage": {
+      "get": {
+        "tags": [
+          "admin: usage"
+        ],
+        "summary": "Model usage and cost across the platform (R0)",
+        "description": "Tokens, calls, failures, time and list-price cost, grouped as asked, with usage per\ncompleted answer. Budgets reached appear in the audit log as `budget.reached`.",
+        "operationId": "admin_usage",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "product",
+                "route",
+                "model",
+                "account",
+                "day",
+                "purpose"
+              ],
+              "type": "string",
+              "default": "product",
+              "title": "Group By"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: 7 days ago.",
+              "title": "Since"
+            },
+            "description": "Default: 7 days ago."
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: now.",
+              "title": "Until"
+            },
+            "description": "Default: now."
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` (role), `MFA_STEP_UP_REQUIRED` (confirm with your authenticator first), `SELF_APPROVAL`, `OWNER_REQUIRED` or `ADMIN_NETWORK`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, justification or field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ApprovalDecision": {
+        "properties": {
+          "approval": {
+            "$ref": "#/components/schemas/ApprovalOut"
+          },
+          "shown_once": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Shown Once",
+            "description": "For an invite or MFA reset: the `setup_token` to hand to the person privately. It is not stored readable and is never shown again."
+          }
+        },
+        "type": "object",
+        "required": [
+          "approval"
+        ],
+        "title": "ApprovalDecision"
+      },
+      "ApprovalOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "payload",
+          "reason",
+          "status",
+          "requested_by",
+          "requested_at",
+          "expires_at",
+          "decided_by",
+          "decided_at",
+          "decision_note",
+          "result"
+        ],
+        "title": "ApprovalOut"
+      },
       "AssistantReply": {
         "properties": {
           "session_id": {
             "type": "string",
             "title": "Session Id"
+          },
+          "turn_id": {
+            "type": "string",
+            "title": "Turn Id",
+            "description": "This answer; its stream events carry the same id."
           },
           "reply": {
             "type": "string",
@@ -1039,11 +3533,136 @@
         "type": "object",
         "required": [
           "session_id",
+          "turn_id",
           "reply",
           "tool_calls",
           "cards"
         ],
         "title": "AssistantReply"
+      },
+      "AssistantStatus": {
+        "properties": {
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "assistant": {
+            "type": "string",
+            "enum": [
+              "available",
+              "read_only",
+              "paused",
+              "unavailable"
+            ],
+            "title": "Assistant",
+            "description": "`available`: everything works. `read_only`: answers work but actions are paused (hide or grey out action buttons). `paused`: the assistant is switched off in this app (hide it). `unavailable`: it can't be checked right now."
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "product",
+          "assistant",
+          "checked_at"
+        ],
+        "title": "AssistantStatus"
+      },
+      "AuditOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "actor_type": {
+            "type": "string",
+            "title": "Actor Type"
+          },
+          "actor_id": {
+            "type": "string",
+            "title": "Actor Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "actor_type",
+          "actor_id",
+          "action",
+          "outcome",
+          "target_type",
+          "target_id",
+          "reason",
+          "details",
+          "request_id"
+        ],
+        "title": "AuditOut"
       },
       "BrainQuestion": {
         "properties": {
@@ -1160,6 +3779,36 @@
         ],
         "title": "CardStatus"
       },
+      "ChainOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "events": {
+            "type": "integer",
+            "title": "Events"
+          },
+          "first_broken_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Broken Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "events",
+          "first_broken_id"
+        ],
+        "title": "ChainOut"
+      },
       "ChatMessage": {
         "properties": {
           "role": {
@@ -1201,6 +3850,39 @@
           "title"
         ],
         "title": "ChatTitle"
+      },
+      "CodeIn": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "6-digit authenticator code.",
+            "examples": [
+              "123456"
+            ]
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code",
+            "description": "A one-time recovery code instead."
+          }
+        },
+        "type": "object",
+        "title": "CodeIn"
       },
       "ConfirmationCard": {
         "properties": {
@@ -1302,6 +3984,26 @@
           "deleted"
         ],
         "title": "Deleted"
+      },
+      "EnrolmentOut": {
+        "properties": {
+          "authenticator_secret": {
+            "type": "string",
+            "title": "Authenticator Secret",
+            "description": "Type it into your authenticator app."
+          },
+          "otpauth_uri": {
+            "type": "string",
+            "title": "Otpauth Uri",
+            "description": "Or open/scan this link with the app."
+          }
+        },
+        "type": "object",
+        "required": [
+          "authenticator_secret",
+          "otpauth_uri"
+        ],
+        "title": "EnrolmentOut"
       },
       "ErrorDetail": {
         "properties": {
@@ -1455,6 +4157,38 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "InviteIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "email",
+          "name",
+          "role"
+        ],
+        "title": "InviteIn"
+      },
       "Liveness": {
         "properties": {
           "status": {
@@ -1477,6 +4211,94 @@
           "version"
         ],
         "title": "Liveness"
+      },
+      "LoginChallenge": {
+        "properties": {
+          "challenge_token": {
+            "type": "string",
+            "title": "Challenge Token",
+            "description": "Send it with your code to `/auth/login/mfa`."
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "examples": [
+              300
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "challenge_token",
+          "expires_in"
+        ],
+        "title": "LoginChallenge"
+      },
+      "LoginIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "title": "Email",
+            "examples": [
+              "ada@cosmicforge.example"
+            ]
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginIn"
+      },
+      "LoginMfaIn": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "6-digit authenticator code.",
+            "examples": [
+              "123456"
+            ]
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code",
+            "description": "A one-time recovery code instead."
+          },
+          "challenge_token": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 10,
+            "title": "Challenge Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "challenge_token"
+        ],
+        "title": "LoginMfaIn"
       },
       "Money": {
         "properties": {
@@ -1502,6 +4324,42 @@
         "title": "Money",
         "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money."
       },
+      "NoteIn": {
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "note"
+        ],
+        "title": "NoteIn"
+      },
+      "PasswordIn": {
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Current Password"
+          },
+          "new_password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "New Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordIn"
+      },
       "Readiness": {
         "properties": {
           "status": {
@@ -1523,6 +4381,80 @@
         ],
         "title": "Readiness"
       },
+      "ReasonIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "ReasonIn"
+      },
+      "RecoveryCodesOut": {
+        "properties": {
+          "recovery_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recovery Codes",
+            "description": "Shown once. Store them somewhere safe."
+          }
+        },
+        "type": "object",
+        "required": [
+          "recovery_codes"
+        ],
+        "title": "RecoveryCodesOut"
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "viewer",
+          "operator",
+          "security_admin",
+          "owner"
+        ],
+        "title": "Role"
+      },
+      "RoleIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "role"
+        ],
+        "title": "RoleIn"
+      },
+      "Scope": {
+        "type": "string",
+        "enum": [
+          "platform",
+          "writes",
+          "product",
+          "provider",
+          "model",
+          "tool",
+          "agent"
+        ],
+        "title": "Scope"
+      },
       "SendMessage": {
         "properties": {
           "message": {
@@ -1541,24 +4473,30 @@
         ],
         "title": "SendMessage"
       },
-      "SessionInfo": {
+      "SessionOut": {
         "properties": {
-          "session_id": {
+          "session_token": {
             "type": "string",
-            "title": "Session Id"
+            "title": "Session Token",
+            "description": "Send as `Authorization: Bearer <session_token>`."
           },
-          "created_at": {
+          "expires_at": {
             "type": "string",
             "format": "date-time",
-            "title": "Created At"
+            "title": "Expires At",
+            "description": "Idle expiry; it extends while you use it."
+          },
+          "staff": {
+            "$ref": "#/components/schemas/StaffOut"
           }
         },
         "type": "object",
         "required": [
-          "session_id",
-          "created_at"
+          "session_token",
+          "expires_at",
+          "staff"
         ],
-        "title": "SessionInfo"
+        "title": "SessionOut"
       },
       "SessionSummary": {
         "properties": {
@@ -1601,6 +4539,51 @@
           "last_message_at"
         ],
         "title": "SessionSummary"
+      },
+      "SetupConfirmIn": {
+        "properties": {
+          "setup_token": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 10,
+            "title": "Setup Token"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "examples": [
+              "123456"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "setup_token",
+          "code"
+        ],
+        "title": "SetupConfirmIn"
+      },
+      "SetupIn": {
+        "properties": {
+          "setup_token": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 10,
+            "title": "Setup Token"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "setup_token",
+          "password"
+        ],
+        "title": "SetupIn"
       },
       "SourceRef": {
         "properties": {
@@ -1662,6 +4645,138 @@
           "title"
         ],
         "title": "SourceRef"
+      },
+      "StaffOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "mfa_enrolled": {
+            "type": "boolean",
+            "title": "Mfa Enrolled"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "role",
+          "status",
+          "mfa_enrolled",
+          "locked",
+          "created_at",
+          "last_login_at"
+        ],
+        "title": "StaffOut"
+      },
+      "SwitchIn": {
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target",
+            "description": "Needed for product, provider, model, tool and agent (e.g. `karryam`, `groq`, `sandbox.orders.create`). Empty for platform and writes."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "reason"
+        ],
+        "title": "SwitchIn"
+      },
+      "SwitchOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "set_by": {
+            "type": "string",
+            "title": "Set By"
+          },
+          "set_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Set At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scope",
+          "target",
+          "reason",
+          "set_by",
+          "set_at"
+        ],
+        "title": "SwitchOut"
       },
       "TokenRequest": {
         "properties": {
@@ -1772,6 +4887,126 @@
         ],
         "title": "ToolCallStatus"
       },
+      "UsageLineOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "The group: a product, route, model, account, day or purpose."
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "Model calls, including failed and stopped ones."
+          },
+          "failed_calls": {
+            "type": "integer",
+            "title": "Failed Calls"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "estimated_calls": {
+            "type": "integer",
+            "title": "Estimated Calls",
+            "description": "Calls whose token counts were estimated (the provider didn't report them, or the call failed or was stopped)."
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "description": "At the provider's list price (registry)."
+          },
+          "average_ms": {
+            "type": "integer",
+            "title": "Average Ms"
+          },
+          "answers": {
+            "type": "integer",
+            "title": "Answers",
+            "description": "Distinct chat answers these calls served."
+          },
+          "actions": {
+            "type": "integer",
+            "title": "Actions",
+            "description": "Distinct actions (workflows) these calls served."
+          },
+          "tokens_per_answer": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Per Answer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "calls",
+          "failed_calls",
+          "input_tokens",
+          "output_tokens",
+          "estimated_calls",
+          "cost_usd",
+          "average_ms",
+          "answers",
+          "actions",
+          "tokens_per_answer"
+        ],
+        "title": "UsageLineOut"
+      },
+      "UsageReport": {
+        "properties": {
+          "group_by": {
+            "type": "string",
+            "title": "Group By"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Until"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/UsageLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_by",
+          "since",
+          "until",
+          "lines"
+        ],
+        "title": "UsageReport"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -1811,6 +5046,66 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "cosmicforge_ai__gateway__api__routers__admin__SessionInfo": {
+        "properties": {
+          "staff_id": {
+            "type": "string",
+            "title": "Staff Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "mfa_verified_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Mfa Verified At"
+          },
+          "mfa_fresh_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Mfa Fresh Until",
+            "description": "R2+ actions are allowed until then."
+          }
+        },
+        "type": "object",
+        "required": [
+          "staff_id",
+          "email",
+          "name",
+          "role",
+          "mfa_verified_at",
+          "mfa_fresh_until"
+        ],
+        "title": "SessionInfo"
+      },
+      "cosmicforge_ai__gateway__sessions__SessionInfo": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "created_at"
+        ],
+        "title": "SessionInfo"
       }
     },
     "securitySchemes": {
@@ -1824,6 +5119,16 @@
         "description": "**Development only (legacy).** Which app the user is in, for example `karryam`, when signing in with the app's own login token instead of an assistant token. Ignored when an assistant token is sent, and off in staging and production.",
         "in": "header",
         "name": "X-CF-Product"
+      },
+      "HTTPBearer": {
+        "type": "http",
+        "description": "The product's signed assertion",
+        "scheme": "bearer"
+      },
+      "StaffSession": {
+        "type": "http",
+        "description": "The `session_token` from `POST /v1/admin/auth/login/mfa`. Central Admin only.",
+        "scheme": "bearer"
       }
     }
   },
@@ -1847,6 +5152,38 @@
     {
       "name": "health",
       "description": "Liveness and readiness."
+    },
+    {
+      "name": "status",
+      "description": "Is the assistant available in an app? No sign-in."
+    },
+    {
+      "name": "usage",
+      "description": "A product's own model usage (tokens, calls, list-price cost), per user, day or model, so it can charge for AI on its own terms. Product backends only."
+    },
+    {
+      "name": "admin: sign-in",
+      "description": "Central Admin for HQ staff: password, then authenticator code (MFA is mandatory), then a session. `step-up` unlocks R2+ actions for 5 minutes."
+    },
+    {
+      "name": "admin: kill switches",
+      "description": "Emergency stops (spec 17.7), effective within seconds: the whole platform, all writes, a product, a provider, a model, a tool, an agent. Turning one on is R2 (one person); turning it off is R3 (a second person approves)."
+    },
+    {
+      "name": "admin: approvals",
+      "description": "R3/R4 requests a different person approves."
+    },
+    {
+      "name": "admin: staff",
+      "description": "Staff accounts and roles."
+    },
+    {
+      "name": "admin: audit",
+      "description": "The append-only, hash-chained audit log."
+    },
+    {
+      "name": "admin: usage",
+      "description": "Model usage and cost across products, providers, models and users."
     }
   ]
 }

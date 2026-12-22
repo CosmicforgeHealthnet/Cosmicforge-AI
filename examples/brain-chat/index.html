@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CosmicForge Assistant · test page</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">CosmicForge</span>
+      <span class="brand-sub">Assistant · public test page</span>
+    </div>
+    <div class="topbar-actions">
+      <span id="status" class="status" data-state="idle" role="status">Ready</span>
+      <button id="clear" class="btn-quiet" type="button">New chat</button>
+    </div>
+  </header>
+
+  <main class="chat" id="chat" aria-live="polite">
+    <section class="empty" id="empty">
+      <h1>Ask anything</h1>
+      <p>Answers stream in as they are written. Nothing you type here is stored.</p>
+      <div class="suggestions">
+        <button type="button" class="suggestion">How long does it take to boil an egg?</button>
+        <button type="button" class="suggestion">What is 18% of 25,000?</button>
+        <button type="button" class="suggestion">Wetin be the capital of Nigeria?</button>
+      </div>
+    </section>
+    <ol class="thread" id="thread"></ol>
+  </main>
+
+  <footer class="composer-wrap">
+    <form class="composer" id="composer">
+      <label for="input" class="visually-hidden">Message</label>
+      <textarea id="input" rows="1" maxlength="4000" placeholder="Type a message"
+                autocomplete="off" required></textarea>
+      <button id="send" class="btn-primary" type="submit">Send</button>
+      <button id="stop" class="btn-secondary" type="button" hidden>Stop</button>
+    </form>
+    <p class="hint">Enter to send · Shift + Enter for a new line · <code>POST /v1/brain/messages</code></p>
+  </footer>
+
+  <template id="tpl-user">
+    <li class="msg msg-user"><div class="bubble"></div></li>
+  </template>
+  <template id="tpl-assistant">
+    <li class="msg msg-assistant">
+      <div class="answer"><span class="typing" aria-label="Writing">Writing<span class="dots"></span></span></div>
+      <ul class="sources" hidden></ul>
+      <div class="meta"></div>
+    </li>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>

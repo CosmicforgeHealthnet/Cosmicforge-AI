@@ -27,7 +27,11 @@ async def get_card(
     """If the action's outcome was unclear (`execution.status` = `unknown`), each call asks the
     product again whether it happened, and updates the result when it finds out."""
     return await confirmations.get(
-        request.app.state.session_factory, request.app.state.tools, principal, card_id
+        request.app.state.session_factory,
+        request.app.state.tools,
+        principal,
+        card_id,
+        orchestrator=request.app.state.orchestrator,
     )
 
 
@@ -48,8 +52,15 @@ async def confirm_card(
     again. If anything material changed, the card is voided and this returns **409
     `CARD_CHANGED`** with the replacement card in `detail.data.card` for the user to review.
 
-    The response's `execution.status` is `succeeded`, `failed`, or `unknown` (sent but not yet
-    confirmed by the product; poll `GET /v1/confirmations/{card_id}` and never repeat the action).
+    The action then runs in the background and survives server restarts. This waits up to
+    about 25 seconds for it. The response's `execution.status` is:
+
+    - `succeeded`: done, and confirmed by the product (read back after it was sent);
+    - `failed`: not done; `execution.message` says why;
+    - `executing`: still running; poll `GET /v1/confirmations/{card_id}`;
+    - `unknown`: sent, but the product hasn't confirmed it yet. It is being checked
+      automatically for up to a day. Poll `GET /v1/confirmations/{card_id}` and **never repeat
+      the action**.
     """
     return await confirmations.confirm(
         request.app.state.session_factory,
@@ -57,6 +68,7 @@ async def confirm_card(
         principal,
         card_id,
         request.app.state.confirmation_policy,
+        orchestrator=request.app.state.orchestrator,
     )
 
 
@@ -70,4 +82,9 @@ async def confirm_card(
 async def cancel_card(
     request: Request, principal: CurrentPrincipal, card_id: str = CardId
 ) -> ConfirmationCard:
-    return await confirmations.cancel(request.app.state.session_factory, principal, card_id)
+    return await confirmations.cancel(
+        request.app.state.session_factory,
+        principal,
+        card_id,
+        orchestrator=request.app.state.orchestrator,
+    )

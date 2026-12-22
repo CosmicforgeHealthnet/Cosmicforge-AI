@@ -5,6 +5,8 @@ provider SDK (AGENTS.md code rule 6). Provider adapters live in ``models/provide
 routing and failover in ``models/router`` and ``models/failover``.
 """
 
+import json
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -62,6 +64,53 @@ class ChatModel(Protocol):
     name: str
 
     async def complete(self, messages: list[Message], tools: list[ToolSpec]) -> Completion: ...
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    """A piece of the reply as the model writes it."""
+
+    text: str
+
+
+# A stream is any number of ``TextDelta`` followed by exactly one ``Completion``.
+StreamChunk = TextDelta | Completion
+
+
+async def stream_completion(
+    model: ChatModel, messages: list[Message], tools: list[ToolSpec]
+) -> AsyncIterator[StreamChunk]:
+    """Stream from any model: its own ``stream()`` when it has one, else its whole
+    answer as a single piece (so every model can be used by streaming callers)."""
+    streamer = getattr(model, "stream", None)
+    if streamer is not None:
+        async for chunk in streamer(messages, tools):
+            yield chunk
+        return
+    completion = await model.complete(messages, tools)
+    if completion.message.content:
+        yield TextDelta(completion.message.content)
+    yield completion
+
+
+def output_problem(completion: Completion, tools: list[ToolSpec]) -> str | None:
+    """Why a model's answer is plainly unusable, or None. Only obvious breakage: a call to
+    a tool it wasn't offered, arguments that aren't a JSON object, or nothing at all.
+    Wrong facts can't be caught here; confirmation cards and verification handle those."""
+    message = completion.message
+    offered = {tool.name for tool in tools}
+    for call in message.tool_calls:
+        if call.name not in offered:
+            return "unknown tool"
+        try:
+            arguments = json.loads(call.arguments or "{}")
+        except ValueError:
+            return "arguments not JSON"
+        if not isinstance(arguments, dict):
+            return "arguments not an object"
+    if not message.tool_calls and not (message.content or "").strip():
+        return "empty reply"
+    return None
 
 
 EmbeddingKind = Literal["query", "passage"]

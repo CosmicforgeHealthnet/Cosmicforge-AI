@@ -11,6 +11,19 @@ anything. It looks up CosmicForge's public knowledge first and cites it in `sour
 Nothing is stored: send the recent conversation in `history` for follow-ups. Limited
 per caller (`429 RATE_LIMITED` with `retry_after_seconds`).
 
+## Streaming (answers appear as they are written)
+
+Sending a message (`POST /v1/sessions/{session_id}/messages`, `POST /v1/brain/messages`)
+returns **Server-Sent Events** by default: `message.started`, `tool.started` /
+`tool.completed`, `message.delta` (text as it is written), `confirmation.required`, then
+`message.completed` with the whole reply (or `error`). Every chat event has an `id` (its
+number in the chat). Keep `GET /v1/sessions/{session_id}/stream` open while the chat is on
+screen: it carries action progress (`workflow.progress`, `workflow.completed` with the
+reference) and, after a dropped connection, replays what was missed from `Last-Event-ID`
+(kept 24 hours). It never repeats an action. Send `Accept: application/json` for one JSON
+reply instead (Swagger's "Try it out" does). Guide: `docs/api/streaming.md`; a working
+example is at `/demo` in development.
+
 ## Look up first, then answer
 
 Before every answer the assistant searches the app's knowledge base and what this user
@@ -69,6 +82,14 @@ Confirming the same card twice is safe: the action runs once.
 One action may cost at most ₦20,000 and a user may spend ₦50,000 a day through the
 assistant. Larger payments need the PIN in the app (`403 REAUTHENTICATION_REQUIRED`).
 
+Each app has a daily AI budget set by HQ. When it is used up, new messages get
+`429 PRODUCT_BUDGET_REACHED` until tomorrow (Lagos time).
+
+## Usage (for charging your users)
+
+Every model call is metered per app, user, day and model. An app's **backend** reads its
+own usage with `GET /v1/usage` (signed assertion, as for `POST /v1/auth/token`).
+
 ## Errors
 
 Every error has the shape `{"detail": {"code", "message", "data"}}`. `message` can be
@@ -88,4 +109,28 @@ TAGS = [
     },
     {"name": "confirmations", "description": "Confirm or cancel an action the assistant prepared."},
     {"name": "health", "description": "Liveness and readiness."},
+    {"name": "status", "description": "Is the assistant available in an app? No sign-in."},
+    {
+        "name": "usage",
+        "description": "A product's own model usage (tokens, calls, list-price cost), per "
+        "user, day or model, so it can charge for AI on its own terms. Product backends only.",
+    },
+    {
+        "name": "admin: sign-in",
+        "description": "Central Admin for HQ staff: password, then authenticator code (MFA is "
+        "mandatory), then a session. `step-up` unlocks R2+ actions for 5 minutes.",
+    },
+    {
+        "name": "admin: kill switches",
+        "description": "Emergency stops (spec 17.7), effective within seconds: the whole "
+        "platform, all writes, a product, a provider, a model, a tool, an agent. Turning one on "
+        "is R2 (one person); turning it off is R3 (a second person approves).",
+    },
+    {"name": "admin: approvals", "description": "R3/R4 requests a different person approves."},
+    {"name": "admin: staff", "description": "Staff accounts and roles."},
+    {"name": "admin: audit", "description": "The append-only, hash-chained audit log."},
+    {
+        "name": "admin: usage",
+        "description": "Model usage and cost across products, providers, models and users.",
+    },
 ]

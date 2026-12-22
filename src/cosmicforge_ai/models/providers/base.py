@@ -6,6 +6,7 @@ logged or raised, never prompt or reply text.
 """
 
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -15,6 +16,8 @@ from cosmicforge_ai.models.gateway import (
     EmbeddingKind,
     Message,
     ModelError,
+    StreamChunk,
+    TextDelta,
     ToolCall,
     ToolSpec,
 )
@@ -35,6 +38,7 @@ class OpenAICompatibleModel:
         self.name = name
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._model = model
+        self.model = model  # the model id, for kill switches and usage records
         self._http = http
         self._api_key = api_key
         self._timeout = timeout_seconds
@@ -66,6 +70,76 @@ class OpenAICompatibleModel:
             return self._parse(response.json())
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ModelError(self.name, "malformed response") from exc
+
+    async def stream(
+        self, messages: list[Message], tools: list[ToolSpec]
+    ) -> AsyncIterator[StreamChunk]:
+        """The reply piece by piece (``"stream": true``), then the whole ``Completion``.
+        Tool calls arrive in fragments and are put back together before they are returned."""
+        body: dict[str, Any] = {
+            "model": self._model,
+            "messages": [_wire_message(m) for m in messages],
+            "max_tokens": self._max_tokens,
+            "stream": True,
+            # Token counts in the last chunk (Groq, OpenAI-compatible servers, llama.cpp).
+            "stream_options": {"include_usage": True},
+        }
+        if tools:
+            body["tools"] = [_wire_tool(t) for t in tools]
+            body["tool_choice"] = "auto"
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        text: list[str] = []
+        calls: dict[int, dict[str, str]] = {}
+        usage: dict[str, int] = {}
+        model = self._model
+        try:
+            async with self._http.stream(
+                "POST", self._url, json=body, headers=headers, timeout=self._timeout
+            ) as response:
+                if response.status_code != 200:
+                    raise ModelError(self.name, f"HTTP {response.status_code}")
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(payload)
+                    except ValueError as exc:
+                        raise ModelError(self.name, "malformed stream") from exc
+                    model = str(chunk.get("model") or model)
+                    reported = chunk.get("usage") or (chunk.get("x_groq") or {}).get("usage")
+                    if isinstance(reported, dict):
+                        usage = {k: v for k, v in reported.items() if isinstance(v, int)}
+                    for choice in chunk.get("choices") or []:
+                        delta = choice.get("delta") or {}
+                        if piece := delta.get("content"):
+                            text.append(piece)
+                            yield TextDelta(piece)
+                        for fragment in delta.get("tool_calls") or []:
+                            call = calls.setdefault(
+                                int(fragment.get("index", 0)), {"id": "", "name": "", "args": ""}
+                            )
+                            call["id"] = fragment.get("id") or call["id"]
+                            function = fragment.get("function") or {}
+                            call["name"] += function.get("name") or ""
+                            call["args"] += function.get("arguments") or ""
+        except httpx.TimeoutException as exc:
+            raise ModelError(self.name, "timeout") from exc
+        except httpx.HTTPError as exc:
+            raise ModelError(self.name, f"transport error ({type(exc).__name__})") from exc
+        tool_calls = tuple(
+            ToolCall(id=c["id"] or f"call-{i}", name=c["name"], arguments=c["args"] or "{}")
+            for i, c in sorted(calls.items())
+            if c["name"]
+        )
+        yield Completion(
+            message=Message(role="assistant", content="".join(text) or None, tool_calls=tool_calls),
+            route=self.name,
+            model=model,
+            usage=usage,
+        )
 
     def _parse(self, data: dict[str, Any]) -> Completion:
         message = data["choices"][0]["message"]

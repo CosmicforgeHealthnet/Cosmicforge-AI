@@ -99,7 +99,11 @@ def test_a_product_backend_gets_a_token_and_the_app_chats_with_it(
     headers = {"Authorization": f"Bearer {body['access_token']}"}
     session_id = api.post("/v1/sessions", headers=headers).json()["session_id"]
     model.steps.append(say("Hello Ada."))
-    reply = api.post(f"/v1/sessions/{session_id}/messages", json={"message": "Hi"}, headers=headers)
+    reply = api.post(
+        f"/v1/sessions/{session_id}/messages",
+        json={"message": "Hi"},
+        headers={**headers, "Accept": "application/json"},
+    )
 
     assert reply.status_code == 200
     assert reply.json()["reply"] == "Hello Ada."

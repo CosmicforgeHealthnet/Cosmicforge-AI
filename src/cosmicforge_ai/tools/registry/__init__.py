@@ -104,6 +104,28 @@ ReconcileHandler = Callable[
 ]
 
 
+class VerifyStatus(StrEnum):
+    VERIFIED = "verified"  # the product shows exactly what was asked for
+    MISMATCH = "mismatch"  # it happened, but the product recorded something different
+    UNVERIFIED = "unverified"  # can't be confirmed yet (not found, or no answer)
+
+
+@dataclass(frozen=True)
+class Verification:
+    status: VerifyStatus
+    result: BaseModel | None = None
+    warnings: list[str] = field(default_factory=list)
+
+
+# (principal, payload that was sent, the product's reference) -> what the product shows
+VerifyHandler = Callable[[ProductPrincipal, dict[str, Any], str], Awaitable[Verification]]
+# (principal, payload, idempotency key) -> the write if the product has it, else None.
+# The product's own record of that key (capability 2), preferred over ``reconcile``.
+StatusLookupHandler = Callable[
+    [ProductPrincipal, dict[str, Any], str], Awaitable[ExecutionResult | None]
+]
+
+
 @dataclass(frozen=True)
 class ReadTool:
     definition: ToolDefinition
@@ -112,10 +134,16 @@ class ReadTool:
 
 @dataclass(frozen=True)
 class WriteTool:
+    """``execute`` sends the write. With ``verify``, success is reported only after the
+    product is read back (``core/verification``); without it, ``execute`` itself must
+    confirm the result with the product before returning."""
+
     definition: ToolDefinition
     prepare: PrepareHandler
     execute: ExecuteHandler
     reconcile: ReconcileHandler
+    verify: VerifyHandler | None = None
+    status_lookup: StatusLookupHandler | None = None
 
 
 AnyTool = ReadTool | WriteTool

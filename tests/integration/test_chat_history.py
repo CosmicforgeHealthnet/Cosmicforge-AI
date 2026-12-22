@@ -187,7 +187,11 @@ def api(model: ScriptedModel, sessions: Db) -> Iterator[TestClient]:
 
 
 def send(api: TestClient, session_id: str, text: str, headers: dict[str, str] = ADA_HEADERS):  # noqa: ANN201
-    return api.post(f"/v1/sessions/{session_id}/messages", json={"message": text}, headers=headers)
+    return api.post(
+        f"/v1/sessions/{session_id}/messages",
+        json={"message": text},
+        headers={**headers, "Accept": "application/json"},
+    )
 
 
 def test_a_new_chat_recalls_what_was_said_in_an_old_one(

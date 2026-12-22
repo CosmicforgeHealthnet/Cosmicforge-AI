@@ -26,6 +26,7 @@ from cosmicforge_ai.learning.evaluation.validation import suite_problems
 from cosmicforge_ai.models.failover import FailoverModel
 from cosmicforge_ai.models.gateway import ChatModel
 from cosmicforge_ai.models.router import build_routes
+from cosmicforge_ai.models.usage import usage_context
 from cosmicforge_ai.products.catalog import build_tools
 from cosmicforge_ai.shared.config.settings import Settings, get_settings
 
@@ -94,14 +95,15 @@ async def _run(args: argparse.Namespace) -> int:
             selected = [c for c in suite.cases if not args.case or c.id in args.case]
             print(f"{name}: {len(selected)} of {len(suite.cases)} cases on {args.route}")
             started = reports.utc_now()
-            results = await run_suite(
-                suite,
-                model,
-                tools,
-                concurrency=args.concurrency,
-                case_ids=args.case,
-                on_result=_progress,
-            )
+            with usage_context(purpose="evaluation"):
+                results = await run_suite(
+                    suite,
+                    model,
+                    tools,
+                    concurrency=args.concurrency,
+                    case_ids=args.case,
+                    on_result=_progress,
+                )
             report = reports.build(suite, _label(results, args.route), started, results)
             _, md_path = reports.write(report, args.out)
             verdict = "PASS" if report.passed else "FAIL"

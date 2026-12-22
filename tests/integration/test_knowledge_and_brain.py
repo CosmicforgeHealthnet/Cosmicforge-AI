@@ -23,6 +23,8 @@ from cosmicforge_ai.shared.config.settings import Settings
 
 pytestmark = needs_database
 
+JSON = {"Accept": "application/json"}
+
 Db = async_sessionmaker[AsyncSession]
 
 PUBLIC = Collection("cosmicforge-public", "core", DataClass.PUBLIC)
@@ -186,7 +188,9 @@ def test_anyone_can_ask_the_brain_and_it_cites_public_knowledge(
     api.portal.call(seed, sessions)  # type: ignore[union-attr]
     model.steps.append(say("Refunds reach your wallet within 5 working days [k1]."))
 
-    response = api.post("/v1/brain/messages", json={"message": "How long do refunds take?"})
+    response = api.post(
+        "/v1/brain/messages", json={"message": "How long do refunds take?"}, headers=JSON
+    )
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -200,7 +204,10 @@ def test_anyone_can_ask_the_brain_and_it_cites_public_knowledge(
 def test_the_brain_is_rate_limited_per_caller(api: TestClient, model: ScriptedModel) -> None:
     model.steps.append(say("ok"))
     model.repeat_last = True
-    codes = [api.post("/v1/brain/messages", json={"message": "hi"}).status_code for _ in range(4)]
+    codes = [
+        api.post("/v1/brain/messages", json={"message": "hi"}, headers=JSON).status_code
+        for _ in range(4)
+    ]
     assert codes == [200, 200, 200, 429]
-    refused = api.post("/v1/brain/messages", json={"message": "hi"}).json()["detail"]
+    refused = api.post("/v1/brain/messages", json={"message": "hi"}, headers=JSON).json()["detail"]
     assert refused["code"] == "RATE_LIMITED" and refused["data"]["retry_after_seconds"] > 0

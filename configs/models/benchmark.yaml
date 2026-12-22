@@ -1,0 +1,10 @@
+# Which suites make up each task a model can be certified for (spec 14.1; PDR C05).
+# A model qualifies for a task when it passes every suite's thresholds
+# (configs/evaluations/). The cheapest qualifying model per completed task is
+# recommended; ties go to the lower 95th-percentile latency. The recommendation is
+# recorded in an ADR, and certification is added to registry.yaml by a reviewed change.
+tasks:
+  # Tool calling for a product agent, and safety. The sandbox suite stands in while the
+  # Karryam cases await review (Karryam is paused); add karryam back once they're reviewed.
+  assistant: [sandbox, safety]
+  brain: [general, rag]          # the public brain: plain answers grounded in knowledge

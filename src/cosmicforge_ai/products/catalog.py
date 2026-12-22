@@ -15,6 +15,9 @@ from cosmicforge_ai.products.karryam.hauling.tools import hauling_tools
 from cosmicforge_ai.products.karryam.places import places_tools
 from cosmicforge_ai.products.karryam.support.tools import support_tools
 from cosmicforge_ai.products.karryam.wallet.tools import wallet_tools
+from cosmicforge_ai.products.sandbox.rides import ride_tools
+from cosmicforge_ai.products.sandbox.tools import create_client as create_sandbox_client
+from cosmicforge_ai.products.sandbox.tools import sandbox_tools
 from cosmicforge_ai.research.external_data_apis.google_places import GooglePlaces
 from cosmicforge_ai.security.authentication import ProductAuthenticator
 from cosmicforge_ai.shared.config.settings import Settings
@@ -36,6 +39,11 @@ def build_tools(
     registry.register(booking_tools(services))
     registry.register(wallet_tools(services))
     registry.register(support_tools(services))
+    if settings.is_development:
+        # The sandbox test product, served by products/sandbox/mock_backend.py.
+        sandbox_client = create_sandbox_client(settings.sandbox_backend_url, http)
+        registry.register(sandbox_tools(sandbox_client))
+        registry.register(ride_tools(sandbox_client))  # milestone 25.1
     return registry, services
 
 

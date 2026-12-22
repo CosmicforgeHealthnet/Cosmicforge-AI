@@ -56,6 +56,8 @@ class CardMaker:
         principal: ProductPrincipal,
         args: BaseModel,
         _policy: ConfirmationPolicy,
+        *,
+        session_id: str | None = None,
     ) -> ConfirmationCard:
         proposal = await tool.prepare(principal, args)
         self.made.append(tool.definition.name)

@@ -297,7 +297,10 @@ The CosmicForge SDKs (TypeScript, React Native, Flutter) will do steps 2–6 for
 ## 8. Try it on your machine (no product backend needed)
 
 A pretend product, `sandbox`, exists **only in development**. Its users log in as
-`sandbox:<name>`. It has no tools, so it tests sign-in, chats, chat history and knowledge.
+`sandbox:<name>`. Its fake backend (`products/sandbox/mock_backend.py`, port 8190) sells
+test **orders** and **rides** around Lagos, and its tools (`products/sandbox/tools.py`,
+`rides.py`) are the reference for how a real product's tools must work. The first
+milestone runs on it: see [examples/ride-milestone](../../examples/ride-milestone/README.md).
 
 ```bash
 uv run alembic upgrade head

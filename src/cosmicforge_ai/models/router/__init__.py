@@ -1,11 +1,15 @@
 """Routing profiles: which model routes a request may use, in order.
 
-The default profile is built from settings. A route is included only when it is
-configured; nothing is faked. Order:
+The routes are built from settings. A route is included only when it is configured;
+nothing is faked. They are:
 
-1. ``groq``: hosted ``gpt-oss-120b`` (primary)
-2. ``cpu``: a small open model on our own llama.cpp server (VPS or local Docker)
-3. ``openrouter``: a third provider
+- ``cpu``: a small open model on our own llama.cpp server (VPS or local Docker)
+- ``groq``: hosted ``gpt-oss-120b``
+- ``openrouter``: a third provider
+
+The order comes from ``CHAT_ROUTE_ORDER`` (signed-in chats) and ``BRAIN_ROUTE_ORDER``
+(the public brain); both default to our own model first (spec 14.2), then the hosted
+routes. Staging and production skip a model until it is certified for the task.
 
 AGENTS.md rule 7 requires a primary plus at least two fallbacks on different
 providers in staging and production; ``missing_fallbacks`` reports a shortfall.
@@ -16,6 +20,7 @@ import httpx
 from cosmicforge_ai.models.failover import FailoverModel
 from cosmicforge_ai.models.gateway import ChatModel, EmbeddingModel
 from cosmicforge_ai.models.providers.base import OpenAICompatibleEmbedder, OpenAICompatibleModel
+from cosmicforge_ai.models.usage import MeteredRoute
 from cosmicforge_ai.shared.config.settings import Settings
 
 GROQ_URL = "https://api.groq.com/openai/v1"
@@ -50,7 +55,7 @@ def build_routes(settings: Settings, http: httpx.AsyncClient) -> list[ChatModel]
                 ),
                 http=http,
                 # Small models on a CPU are slow; give them longer.
-                timeout_seconds=max(timeout, 60.0),
+                timeout_seconds=settings.cpu_model_timeout_seconds,
             )
         )
     if settings.openrouter_api_key and settings.openrouter_model:
@@ -64,7 +69,8 @@ def build_routes(settings: Settings, http: httpx.AsyncClient) -> list[ChatModel]
                 timeout_seconds=timeout,
             )
         )
-    return routes
+    # Every call on every route is metered (models/usage).
+    return [MeteredRoute(route) for route in routes]
 
 
 def build_model(

@@ -45,4 +45,7 @@ class ExecutionRow(Base):
     error_code: Mapped[str | None] = mapped_column(String(60))
     error_message: Mapped[str | None] = mapped_column(String(500))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Set just before the product is called. If it is set but the outcome was never
+    # recorded (a crash mid-call), the write may have happened: reconcile, never resend.
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

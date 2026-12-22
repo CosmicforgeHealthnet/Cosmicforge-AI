@@ -9,8 +9,9 @@
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -24,7 +25,14 @@ from cosmicforge_ai.core.intelligence.responder import (
     Turn,
     final_reply,
 )
-from cosmicforge_ai.models.gateway import ChatModel, Message, ToolCall
+from cosmicforge_ai.models.gateway import (
+    ChatModel,
+    Completion,
+    Message,
+    TextDelta,
+    ToolCall,
+    stream_completion,
+)
 from cosmicforge_ai.products.framework.errors import ProductError
 from cosmicforge_ai.security.authentication import ProductPrincipal
 from cosmicforge_ai.shared.errors import PlatformError
@@ -37,16 +45,28 @@ logger = logging.getLogger(__name__)
 # Large tool results are cut so one call can't fill the model's context.
 MAX_TOOL_RESULT_CHARS = 8_000
 
-CardFactory = Callable[
-    [
-        async_sessionmaker[AsyncSession],
-        WriteTool,
-        ProductPrincipal,
-        BaseModel,
-        ConfirmationPolicy,
-    ],
-    Awaitable[ConfirmationCard],
-]
+
+class CardFactory(Protocol):
+    def __call__(
+        self,
+        db: async_sessionmaker[AsyncSession],
+        tool: WriteTool,
+        principal: ProductPrincipal,
+        args: BaseModel,
+        policy: ConfirmationPolicy,
+        /,
+        *,
+        session_id: str | None = None,
+    ) -> Awaitable[ConfirmationCard]: ...
+
+
+class TurnEvents(Protocol):
+    """Receives the assistant's progress as it happens (``gateway/streaming``)."""
+
+    async def delta(self, text: str) -> None: ...
+    async def tool_started(self, tool: str) -> None: ...
+    async def tool_finished(self, tool: str, error: tuple[str, str] | None) -> None: ...
+    async def card(self, card: ConfirmationCard) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -77,6 +97,7 @@ async def respond(
     history: list[Message],
     text: str,
     session_id: str | None = None,
+    events: TurnEvents | None = None,
 ) -> Turn:
     """``session_id`` is the current conversation; it is left out of the chat-history
     lookup because its recent messages are already in ``history``."""
@@ -107,7 +128,14 @@ async def respond(
     route: str | None = None
 
     for _ in range(assistant.max_model_calls):
-        completion = await assistant.model.complete(conversation, specs)
+        completion: Completion | None = None
+        async for chunk in stream_completion(assistant.model, conversation, specs):
+            if isinstance(chunk, TextDelta):
+                if events is not None:
+                    await events.delta(chunk.text)
+            else:
+                completion = chunk
+        assert completion is not None
         route = completion.route
         reply = completion.message
         conversation.append(reply)
@@ -124,7 +152,19 @@ async def respond(
             )
 
         for call in reply.tool_calls:
-            outcome = await _run_tool(assistant, db, principal, tools, call)
+            if events is not None:
+                await events.tool_started(_tool_name(tools, call.name))
+            outcome = await _run_tool(assistant, db, principal, tools, call, session_id)
+            if events is not None:
+                record = outcome.record
+                failed = (
+                    (record.error_code or "ERROR", _message_of(outcome.content))
+                    if record.status is ToolCallStatus.ERROR
+                    else None
+                )
+                await events.tool_finished(record.tool, failed)
+                if outcome.card is not None:
+                    await events.card(outcome.card)
             records.append(outcome.record)
             if outcome.card:
                 cards.append(outcome.card)
@@ -143,6 +183,7 @@ async def _run_tool(
     principal: ProductPrincipal,
     tools: dict[str, AnyTool],
     call: ToolCall,
+    session_id: str | None = None,
 ) -> _ToolOutcome:
     tool = tools.get(call.name)
     if tool is None:
@@ -170,7 +211,7 @@ async def _run_tool(
                     ToolCallRecord(tool=name, status=ToolCallStatus.OK),
                 )
             card = await assistant.create_card(
-                db, tool, principal, args, assistant.confirmation_policy
+                db, tool, principal, args, assistant.confirmation_policy, session_id=session_id
             )
     except PlatformError as exc:
         return _error(name, exc.code, exc.message)
@@ -202,6 +243,18 @@ def _error(tool: str, code: str, message: str, details: object = None) -> _ToolO
         _clip(json.dumps(body, ensure_ascii=False, default=str)),
         ToolCallRecord(tool=tool, status=ToolCallStatus.ERROR, error_code=code),
     )
+
+
+def _tool_name(tools: dict[str, AnyTool], wire: str) -> str:
+    tool = tools.get(wire)
+    return tool.definition.name if tool else wire
+
+
+def _message_of(content: str) -> str:
+    try:
+        return str(json.loads(content).get("message") or "")
+    except (ValueError, AttributeError):
+        return ""
 
 
 def _clip(text: str) -> str:

@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     cpu_model_base_url: str | None = None
     cpu_model_api_key: SecretStr | None = None
     cpu_model_name: str = "qwen3-4b"
+    # Our own model is slow on a CPU: how long one call may take before the next route
+    # (e.g. Groq) is asked instead.
+    cpu_model_timeout_seconds: float = 90.0
     # Third route: OpenRouter. Pick a model that supports tool calling.
     openrouter_api_key: SecretStr | None = None
     openrouter_model: str | None = None
@@ -34,6 +37,9 @@ class Settings(BaseSettings):
     # Public brain (/v1/brain): anyone may prompt it without signing in.
     # Route order for its answers: our own model first, then the hosted fallbacks.
     brain_route_order: str = "cpu,groq,openrouter"
+    # Signed-in chats: our own model first too (spec 14.2: internal model when it meets the
+    # target). Staging and production skip it until it is certified for the assistant task.
+    chat_route_order: str = "cpu,groq,openrouter"
     brain_requests_per_minute: int = 10
     brain_requests_per_day: int = 300
 
@@ -77,6 +83,38 @@ class Settings(BaseSettings):
     # How long a product's on/off status is cached; a pause takes effect within this.
     kill_switch_cache_seconds: float = 10.0
 
+    # Streaming (Server-Sent Events). Events are kept this long for replay (PDR: 24 h).
+    stream_retention_hours: int = 24
+    stream_heartbeat_seconds: float = 15.0
+
+    # Central Admin (/v1/admin): staff sign-in, approvals.
+    staff_session_idle_minutes: int = 30
+    staff_session_hours: int = 12
+    staff_lockout_attempts: int = 5
+    staff_lockout_minutes: int = 15
+    staff_login_per_minute: int = 10  # per client address
+    approval_ttl_minutes: int = 30
+    # Comma-separated networks allowed to reach /v1/admin (e.g. "10.0.0.0/8,203.0.113.7/32").
+    # Empty = any. Set it in production ("restricted access", spec 17.7).
+    admin_allowed_networks: str = ""
+
+    # Durable writes (core/orchestration). "dbos": workflows run in the worker process
+    # (python -m cosmicforge_ai.workers). "inline": in the API process, for tests and
+    # development only (not crash-safe; refused in staging and production).
+    orchestrator: Literal["dbos", "inline"] = "dbos"
+    # DBOS's own PostgreSQL database. None = DATABASE_URL's database name + "_dbos".
+    dbos_database_url: str | None = None
+    # A fixed id per worker process: a restarted worker recovers the workflows of the
+    # same id. Give each worker its own (worker-1, worker-2, …).
+    worker_id: str = "worker-1"
+    # Change only when a workflow's steps change incompatibly: unfinished workflows are
+    # recovered only by workers of the same version.
+    workflow_version: str = "1"
+    # How long Confirm waits for the product before answering (the app then polls).
+    confirm_wait_seconds: float = 25.0
+    # Base URL of the sandbox test product's mock backend (development only).
+    sandbox_backend_url: str = "http://127.0.0.1:8190"
+
     # Confirmation cards and spending limits (amounts in kobo).
     confirmation_ttl_seconds: int = 300
     assistant_action_limit_minor: int = 2_000_000  # ₦20,000 per action without reauthentication
@@ -86,6 +124,16 @@ class Settings(BaseSettings):
     def is_development(self) -> bool:
         """Development and CI: test-only products and conveniences are allowed."""
         return self.app_env in ("development", "ci")
+
+    @property
+    def dbos_system_database_url(self) -> str:
+        """DBOS's database: psycopg driver, and its own database next to ours."""
+        if self.dbos_database_url:
+            return self.dbos_database_url
+        url = self.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+        base, _, name = url.rpartition("/")
+        name, sep, query = name.partition("?")
+        return f"{base}/{name}_dbos{sep}{query}"
 
     @property
     def legacy_header_auth_enabled(self) -> bool:

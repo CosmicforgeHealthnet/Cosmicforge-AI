@@ -2,8 +2,10 @@
 
 Development and CI only (``configs/products/sandbox.yaml`` has ``development_only``;
 it is never loaded in staging or production). Its users log in with a token of the
-form ``sandbox:<account id>``, for example ``sandbox:ada``. It has no tools: it tests
-sign-in, chats, chat history and knowledge, not product actions.
+form ``sandbox:<account id>``, for example ``sandbox:ada``. Its tools (``tools.py``:
+test orders; ``rides.py``: rides, the milestone 25.1 scenario) talk to ``mock_backend``
+the way a real product's tools must: product-owned prices, idempotent writes,
+verification and status lookup.
 """
 
 from cosmicforge_ai.security.authentication import (

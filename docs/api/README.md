@@ -74,7 +74,28 @@ app ──► every assistant call:  Authorization: Bearer <access_token>
 **Development only:** the old way still works on a developer's machine and in CI: the
 user's own login token plus `X-CF-Product: karryam`. It is off in staging and production.
 
+### Is the assistant available? `GET /v1/status`
+
+No sign-in. Call it before showing the assistant:
+
+```http
+GET /v1/status?product=karryam   ->  {"product": "karryam", "assistant": "available", "checked_at": "…"}
+```
+
+| `assistant` | What the app does |
+|---|---|
+| `available` | Show it normally |
+| `read_only` | Show it, but grey out actions: answers work, actions are paused (`503 WRITES_PAUSED`) |
+| `paused` | Hide it (`503 PLATFORM_PAUSED` / `PRODUCT_PAUSED`) |
+| `unavailable` | It can't be checked right now; try again shortly |
+
 ## 2. Talk to the assistant
+
+**Answers stream by default**: they arrive piece by piece as Server-Sent Events, and the
+chat's live events (action progress, other devices) come on
+`GET /v1/sessions/{session_id}/stream`. How to read them, reconnect and replay:
+**[streaming guide](streaming.md)**. Send `Accept: application/json` to get one JSON reply
+instead, as shown below.
 
 ```http
 POST /v1/sessions                              -> {"session_id": "…", "created_at": "…"}
@@ -169,16 +190,28 @@ POST /v1/confirmations/{card_id}/cancel
 
 Confirm re-checks the facts. If the price or details changed it returns
 `409 CARD_CHANGED` with the new card in `detail.data.card` — show that one instead.
-Otherwise it acts once and returns the card with an `execution`:
+Otherwise the action is handed to a background worker that survives server restarts
+([durable writes](../core/durable-writes.md)). Confirm waits up to about 25 seconds and
+returns the card with an `execution`:
 
 | `execution.status` | What to show |
 |---|---|
-| `succeeded` | Done. `execution.reference` is the booking id; `execution.result` is the booking |
-| `failed` | `execution.message` (from Karryam, safe to show) |
-| `unknown` | "Sent, checking…" — **don't repeat it**; poll `GET /v1/confirmations/{card_id}` |
+| `succeeded` | Done, and confirmed by the product. `execution.reference` is its id (for example the booking id); `execution.result` is the record |
+| `failed` | `execution.message` (safe to show). `LOGIN_EXPIRED`: nothing was done, try again. `OUTCOME_UNCONFIRMED`: ask the user to check the app |
+| `executing` | "Working on it…": poll `GET /v1/confirmations/{card_id}` every few seconds |
+| `unknown` | "Sent, checking…": **don't repeat it**. It is checked automatically for up to a day; poll `GET /v1/confirmations/{card_id}` |
 
 Tapping confirm twice, or retrying after a dropped connection, is safe: the action
-happens once. The card id is sent to KarryGo as the `Idempotency-Key`.
+happens once. The card id is sent to the product as the `Idempotency-Key`.
+
+### Retries without doubles: `Idempotency-Key`
+
+Send a header `Idempotency-Key: <a new UUID per user action>` on `POST /v1/sessions` and
+`POST /v1/sessions/{id}/messages`. If the connection drops and the app sends the same
+request again with the **same key**, it gets the first response back (header
+`Idempotent-Replayed: true`) and nothing happens twice. The same key with a different body
+gives `422 IDEMPOTENCY_KEY_REUSED`; a repeat while the first is still running gives
+`409 REQUEST_IN_PROGRESS`. Keys are kept for 24 hours, per user.
 
 ## 4. Chat history (like a chat app)
 
@@ -217,11 +250,39 @@ All errors share one shape; `message` can be shown to the user as it is:
 {"detail": {"code": "CARD_EXPIRED", "message": "This confirmation expired. Please ask again for a fresh one.", "data": null}}
 ```
 
+`429 PRODUCT_BUDGET_REACHED` means the app has used today's AI budget (set by HQ); the
+assistant works again tomorrow (Lagos time). Show the message and hide the input.
+
 Invalid requests are `422 VALIDATION_FAILED` with each field in `data.errors`. Errors
 that come from Karryam include `data.product` and `data.product_request_id` (KarryGo's
 `X-Request-ID`) for tracing.
 
-## 7. Run it locally against KarryGo
+## 7. Usage, for charging your users (backend only)
+
+The platform meters every model call per app, user, day and model. Your **backend** can
+read its own app's usage (never another app's) to charge for AI features on its own terms:
+
+```http
+GET /v1/usage?group_by=account&since=2026-12-01T00:00:00Z&until=2026-12-21T00:00:00Z
+Authorization: Bearer <a fresh signed product assertion, as for POST /v1/auth/token>
+```
+
+```json
+{
+  "group_by": "account", "product": "karryam", "since": "…", "until": "…",
+  "lines": [
+    {"key": "c-12", "calls": 31, "failed_calls": 0, "input_tokens": 88210,
+     "output_tokens": 5120, "estimated_calls": 0, "cost_usd": 0.032742,
+     "average_ms": 1840, "answers": 14, "actions": 2, "tokens_per_answer": 6666}
+  ]
+}
+```
+
+`group_by` is `account` (per user), `day`, `model` or `purpose`; the range defaults to the
+last 7 days, at most 93. `cost_usd` is the model provider's list price, not a price to
+your users. `answers` counts replies; `actions` counts confirmed actions.
+
+## 8. Run it locally against KarryGo
 
 ```bash
 cp .env.example .env          # set GROQ_API_KEY; point KARRYAM_*_URL at the KarryGo services

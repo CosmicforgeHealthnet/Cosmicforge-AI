@@ -1,0 +1,48 @@
+# The model registry (AGENTS.md rule 5; PDR C05; spec 14.5). Reviewed in pull requests.
+# A model is used for a task only once it is `certified` for it by a benchmark run
+# (python -m cosmicforge_ai.models.benchmark), recorded in an ADR. Staging and production
+# refuse uncertified models; development only warns.
+#
+# data_classes: what the model may be sent (policy/classes.py). External providers never
+#   get `health` unless HQ enables a named provider for a named HealthNet workload.
+# training_use: its outputs may become training data (owner-reviewed; default false).
+# Prices: US dollars per 1 million tokens, as the provider lists them (0 for self-hosted).
+
+models:
+  - id: openai/gpt-oss-120b
+    name: GPT-OSS 120B
+    routes: [groq]
+    license: Apache-2.0
+    license_reviewed: 2026-12-15
+    license_note: "Served by Groq. Confirm Groq's service terms before real user data."
+    external: true
+    data_classes: [public, public_product, internal, aggregate, personal_operational, financial]
+    training_use: true
+    price_input_per_million_usd: 0.33   # console.groq.com/docs/models, checked 2026-12-21
+    price_output_per_million_usd: 0.71
+    certified: {}
+
+  - id: openai/gpt-oss-20b
+    name: GPT-OSS 20B
+    routes: [groq, openrouter]
+    license: Apache-2.0
+    license_reviewed: 2026-12-21
+    external: true
+    data_classes: [public, public_product, internal, aggregate, personal_operational, financial]
+    training_use: false
+    price_input_per_million_usd: 0.17   # console.groq.com/docs/models, checked 2026-12-21
+    price_output_per_million_usd: 0.36
+    certified: {}
+
+  - id: qwen3-4b
+    name: Qwen3 4B (our own, llama.cpp on CPU)
+    routes: [cpu]
+    license: Apache-2.0
+    license_reviewed: 2026-12-15
+    external: false
+    data_classes: [public, public_product, internal, aggregate, personal_operational, financial,
+                   communications, tenant_confidential]
+    training_use: false
+    price_input_per_million_usd: 0
+    price_output_per_million_usd: 0
+    certified: {}

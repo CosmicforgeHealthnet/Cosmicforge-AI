@@ -1,18 +1,24 @@
 """The confirmation and execution rules, on a real PostgreSQL database."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests.fixtures.auth import FakeStore
 from tests.integration.conftest import needs_database
 
+from cosmicforge_ai.core.orchestration.inline import InlineOrchestrator
+from cosmicforge_ai.core.orchestration.write_steps import CardWriteSteps
 from cosmicforge_ai.policy.classes import DataClass
 from cosmicforge_ai.products.framework.errors import ErrorCode, ProductError
 from cosmicforge_ai.security.authentication import ProductPrincipal
+from cosmicforge_ai.security.authentication.delegation import DelegationVault, vault_key
 from cosmicforge_ai.security.authorization import SpendingLimits
 from cosmicforge_ai.shared.errors import PlatformError
 from cosmicforge_ai.shared.schemas import Money
@@ -39,6 +45,7 @@ BOLA = ProductPrincipal(product="karryam", account_id="c-99", role="customer", a
 POLICY = confirmations.ConfirmationPolicy(
     ttl=timedelta(minutes=5),
     limits=SpendingLimits(per_action_minor=2_000_000, daily_minor=5_000_000),
+    wait_seconds=5,
 )
 
 
@@ -119,12 +126,46 @@ def registry(shop: FakeShop) -> ToolRegistry:
     return registry
 
 
+@pytest.fixture
+async def orchestrator(
+    sessions: async_sessionmaker[AsyncSession], registry: ToolRegistry
+) -> AsyncIterator[InlineOrchestrator]:
+    """The same workflow the worker runs, in-process."""
+    vault = DelegationVault(FakeStore(), vault_key(Ed25519PrivateKey.generate()))
+    runner = InlineOrchestrator(CardWriteSteps(db=sessions, registry=registry, vault=vault), vault)
+    yield runner
+    await runner.close()
+
+
+@pytest.fixture(autouse=True)
+def _bind(orchestrator: InlineOrchestrator) -> None:
+    global RUNNER
+    RUNNER = orchestrator
+
+
+RUNNER: InlineOrchestrator
+
+
+async def confirm(
+    sessions: async_sessionmaker[AsyncSession],
+    registry: ToolRegistry,
+    who: ProductPrincipal,
+    card_id: str,
+    policy: confirmations.ConfirmationPolicy,
+) -> confirmations.ConfirmationCard:
+    return await confirmations.confirm(
+        sessions, registry, who, card_id, policy, orchestrator=RUNNER
+    )
+
+
 async def new_card(
     sessions: async_sessionmaker[AsyncSession], registry: ToolRegistry, who: ProductPrincipal = ADA
 ) -> confirmations.ConfirmationCard:
     tool = registry.get("karryam.shop.buy")
     assert isinstance(tool, WriteTool)
-    return await confirmations.create(sessions, tool, who, Order(item="sofa"), POLICY)
+    return await confirmations.create(
+        sessions, tool, who, Order(item="sofa"), POLICY, orchestrator=RUNNER
+    )
 
 
 async def test_confirm_executes_once_and_records_the_result(
@@ -134,8 +175,8 @@ async def test_confirm_executes_once_and_records_the_result(
     assert card.status is CardStatus.PENDING and card.actions == ["confirm", "cancel"]
     assert shop.executed == []
 
-    confirmed = await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
-    again = await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
+    confirmed = await confirm(sessions, registry, ADA, card.card_id, POLICY)
+    again = await confirm(sessions, registry, ADA, card.card_id, POLICY)
 
     assert confirmed.status is CardStatus.CONFIRMED
     assert confirmed.execution and confirmed.execution.status is ExecutionStatus.SUCCEEDED
@@ -150,7 +191,7 @@ async def test_simultaneous_confirms_execute_once(
     card = await new_card(sessions, registry)
 
     results = await asyncio.gather(
-        *(confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY) for _ in range(5))
+        *(confirm(sessions, registry, ADA, card.card_id, POLICY) for _ in range(5))
     )
 
     assert len(shop.executed) == 1
@@ -163,7 +204,7 @@ async def test_another_user_cannot_see_or_confirm_the_card(
     card = await new_card(sessions, registry)
 
     with pytest.raises(PlatformError) as caught:
-        await confirmations.confirm(sessions, registry, BOLA, card.card_id, POLICY)
+        await confirm(sessions, registry, BOLA, card.card_id, POLICY)
 
     assert caught.value.code == "CARD_NOT_FOUND"
     assert shop.executed == []
@@ -176,7 +217,7 @@ async def test_a_price_change_voids_the_card_and_offers_a_new_one(
     shop.price = 1_200_000
 
     with pytest.raises(PlatformError) as caught:
-        await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
+        await confirm(sessions, registry, ADA, card.card_id, POLICY)
 
     assert caught.value.code == "CARD_CHANGED"
     assert caught.value.data
@@ -186,7 +227,7 @@ async def test_a_price_change_voids_the_card_and_offers_a_new_one(
     assert old.status is CardStatus.VOID
     assert shop.executed == []
 
-    confirmed = await confirmations.confirm(sessions, registry, ADA, replacement["card_id"], POLICY)
+    confirmed = await confirm(sessions, registry, ADA, replacement["card_id"], POLICY)
     assert confirmed.execution and confirmed.execution.status is ExecutionStatus.SUCCEEDED
 
 
@@ -202,7 +243,7 @@ async def test_an_expired_card_cannot_be_confirmed(
         )
 
     with pytest.raises(PlatformError) as caught:
-        await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
+        await confirm(sessions, registry, ADA, card.card_id, POLICY)
 
     assert caught.value.code == "CARD_EXPIRED"
     assert shop.executed == []
@@ -213,9 +254,9 @@ async def test_a_cancelled_card_cannot_be_confirmed(
 ) -> None:
     card = await new_card(sessions, registry)
 
-    cancelled = await confirmations.cancel(sessions, ADA, card.card_id)
+    cancelled = await confirmations.cancel(sessions, ADA, card.card_id, orchestrator=RUNNER)
     with pytest.raises(PlatformError) as caught:
-        await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
+        await confirm(sessions, registry, ADA, card.card_id, POLICY)
 
     assert cancelled.status is CardStatus.CANCELLED and cancelled.actions == []
     assert caught.value.code == "CARD_CANCELLED"
@@ -228,17 +269,17 @@ async def test_daily_limit_counts_earlier_confirmed_spending(
     shop.price = 2_000_000  # ₦20,000 each; daily limit ₦50,000
     for _ in range(2):
         card = await new_card(sessions, registry)
-        await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
+        await confirm(sessions, registry, ADA, card.card_id, POLICY)
 
     third = await new_card(sessions, registry)
     with pytest.raises(PlatformError) as caught:
-        await confirmations.confirm(sessions, registry, ADA, third.card_id, POLICY)
+        await confirm(sessions, registry, ADA, third.card_id, POLICY)
 
     assert caught.value.code == "DAILY_LIMIT_REACHED"
     assert len(shop.executed) == 2
     # Another customer is not affected.
     other = await new_card(sessions, registry, BOLA)
-    await confirmations.confirm(sessions, registry, BOLA, other.card_id, POLICY)
+    await confirm(sessions, registry, BOLA, other.card_id, POLICY)
     assert len(shop.executed) == 3
 
 
@@ -259,7 +300,7 @@ async def test_a_refused_write_is_failed_with_the_product_message(
     shop.fail_with = ProductError(ErrorCode.UNAVAILABLE, product="karryam", message="No trucks.")
     card = await new_card(sessions, registry)
 
-    result = await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
+    result = await confirm(sessions, registry, ADA, card.card_id, POLICY)
 
     assert result.execution and result.execution.status is ExecutionStatus.FAILED
     assert result.execution.message == "No trucks."
@@ -273,8 +314,8 @@ async def test_an_unclear_write_is_never_repeated_and_is_reconciled(
     )
     card = await new_card(sessions, registry)
 
-    first = await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
-    repeat = await confirmations.confirm(sessions, registry, ADA, card.card_id, POLICY)
+    first = await confirm(sessions, registry, ADA, card.card_id, POLICY)
+    repeat = await confirm(sessions, registry, ADA, card.card_id, POLICY)
     assert first.execution and first.execution.status is ExecutionStatus.UNKNOWN
     assert repeat.execution and repeat.execution.status is ExecutionStatus.UNKNOWN
     assert len(shop.executed) == 1

@@ -41,6 +41,8 @@ def client(karrygo: FakeKarryGo, model: ChatModel | None) -> TestClient:
         karryam_hauling_url="http://karrygo.test/api/v1/hauling",
         karryam_wallet_url="http://karrygo.test/api/v1/payment-wallet",
         karryam_support_url="http://karrygo.test/api/v1/support-disputes",
+        orchestrator="inline",  # the worker's workflow, in-process
+        confirm_wait_seconds=10,
     )
     return TestClient(create_app(settings, http=karrygo.http(), model=model))
 
@@ -65,7 +67,11 @@ def start(api: TestClient, headers: dict[str, str] = ADA) -> str:
 def send(
     api: TestClient, session_id: str, text: str, headers: dict[str, str] = ADA
 ) -> httpx.Response:
-    return api.post(f"/v1/sessions/{session_id}/messages", json={"message": text}, headers=headers)
+    return api.post(
+        f"/v1/sessions/{session_id}/messages",
+        json={"message": text},
+        headers={**headers, "Accept": "application/json"},
+    )
 
 
 def test_a_question_is_answered_with_live_data(api: TestClient, model: ScriptedModel) -> None:

@@ -125,6 +125,8 @@ class CardMaker:
         principal: ProductPrincipal,
         args: BaseModel,
         policy: ConfirmationPolicy,
+        *,
+        session_id: str | None = None,
     ) -> ConfirmationCard:
         proposal = await tool.prepare(principal, args)
         self.count += 1

@@ -1,27 +1,55 @@
 """FastAPI application factory."""
 
+import asyncio
+import ipaddress
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
+from functools import partial
+from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from cosmicforge_ai.administration import Admin
 from cosmicforge_ai.core.intelligence import Assistant
 from cosmicforge_ai.core.intelligence.brain import Brain
 from cosmicforge_ai.core.intelligence.grounding import PastMessage, RetrievalGrounder
+from cosmicforge_ai.core.orchestration import Orchestrator
+from cosmicforge_ai.core.orchestration.inline import InlineOrchestrator
+from cosmicforge_ai.core.orchestration.write_steps import CardWriteSteps
 from cosmicforge_ai.database.engine import create_engine
 from cosmicforge_ai.database.session import create_session_factory
 from cosmicforge_ai.gateway import sessions as chat_store
 from cosmicforge_ai.gateway.api import docs, errors
-from cosmicforge_ai.gateway.api.routers import auth, brain, confirmations, health, sessions
+from cosmicforge_ai.gateway.api.routers import (
+    admin,
+    auth,
+    brain,
+    confirmations,
+    health,
+    sessions,
+    status,
+    usage,
+)
 from cosmicforge_ai.gateway.middleware.request_id import RequestIdMiddleware
+from cosmicforge_ai.gateway.streaming import EventLog
+from cosmicforge_ai.identity.staff.secrets import StaffKeys
 from cosmicforge_ai.infrastructure.messaging import create_valkey
+from cosmicforge_ai.infrastructure.orchestration import DbosOrchestrator
 from cosmicforge_ai.models import router as model_router
+from cosmicforge_ai.models import usage as metering
 from cosmicforge_ai.models.gateway import ChatModel, EmbeddingModel
+from cosmicforge_ai.models.registry import policy as model_policy
+from cosmicforge_ai.models.registry import registry as model_registry
+from cosmicforge_ai.models.usage import store as usage_store
 from cosmicforge_ai.observability.logging import configure_logging
 from cosmicforge_ai.products.catalog import build_authenticators, build_tools
+from cosmicforge_ai.security import auditing, kill_switches
 from cosmicforge_ai.security.abuse import RateLimiter, Window
 from cosmicforge_ai.security.authentication import ProductPrincipal
 from cosmicforge_ai.security.authentication.central import (
@@ -29,11 +57,18 @@ from cosmicforge_ai.security.authentication.central import (
     load_products,
     signing_key,
 )
+from cosmicforge_ai.security.authentication.delegation import DelegationVault, vault_key
+from cosmicforge_ai.security.authentication.staff import StaffAuth, StaffPolicy
 from cosmicforge_ai.security.authorization import SpendingLimits
+from cosmicforge_ai.security.kill_switches import signals as switch_signals
+from cosmicforge_ai.security.kill_switches import store as switch_store
 from cosmicforge_ai.shared.config.settings import Settings, get_settings
-from cosmicforge_ai.tools.confirmations import ConfirmationPolicy
+from cosmicforge_ai.tools import confirmations as cards
+from cosmicforge_ai.tools.confirmations import ConfirmationCard, ConfirmationPolicy
+from cosmicforge_ai.tools.registry import WriteTool
 
-ROUTERS = (health, auth, brain, sessions, confirmations)
+Db = async_sessionmaker[AsyncSession]
+ROUTERS = (health, status, auth, brain, sessions, confirmations, usage, admin)
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +81,8 @@ def create_app(
 ) -> FastAPI:
     """``model`` and ``embedder`` replace the configured routes (tests use scripted ones)."""
     settings = settings or get_settings()
+    if settings.orchestrator == "inline" and not settings.is_development:
+        raise RuntimeError("ORCHESTRATOR=inline is for development and tests only.")
     # One shared HTTP connection pool for every product API and model route.
     http = http or httpx.AsyncClient()
     registry, karryam_services = build_tools(settings, http)
@@ -55,7 +92,9 @@ def create_app(
     authenticators = build_authenticators(settings, karryam_services)
     token_key = signing_key(settings)
     injected = model is not None
-    routed = None if injected else model_router.build_model(settings, http)
+    routed = (
+        None if injected else model_router.build_model(settings, http, settings.chat_route_order)
+    )
     model = model if injected else routed
     brain_model = (
         model if injected else model_router.build_model(settings, http, settings.brain_route_order)
@@ -67,6 +106,7 @@ def create_app(
             per_action_minor=settings.assistant_action_limit_minor,
             daily_minor=settings.assistant_daily_limit_minor,
         ),
+        wait_seconds=settings.confirm_wait_seconds,
     )
 
     @asynccontextmanager
@@ -83,6 +123,56 @@ def create_app(
         app.state.engine = create_engine(settings)
         app.state.session_factory = create_session_factory(app.state.engine)
         app.state.valkey = create_valkey(settings)
+        # Kill switches: one switchboard for this process, told of changes over Valkey.
+        switchboard = kill_switches.Switchboard(
+            partial(switch_store.active, app.state.session_factory),
+            cache_seconds=settings.kill_switch_cache_seconds,
+        )
+        previous_board = kill_switches.board()
+        kill_switches.install(switchboard)
+        app.state.switchboard = switchboard
+        listener = asyncio.create_task(switch_signals.listen(app.state.valkey, switchboard))
+
+        # Usage metering and the model policy (registry, certification, budgets).
+        recorder = usage_store.UsageRecorder(app.state.session_factory)
+        recorder.start()
+        metering.install(recorder)
+        model_policy.install(
+            model_policy.ModelPolicy(
+                model_registry(),
+                model_policy.load_budgets(),
+                totals=partial(usage_store.today_totals, app.state.session_factory),
+                enforce_certification=not settings.is_development,
+                alert=partial(_budget_alert, app.state.session_factory),
+            )
+        )
+
+        # Central Admin (/v1/admin): staff sign-in, approvals, kill switches.
+        valkey = app.state.valkey
+
+        async def switches_changed() -> None:
+            await switch_signals.publish(valkey)
+
+        staff_keys = StaffKeys(token_key)
+        app.state.staff_auth = StaffAuth(
+            app.state.session_factory,
+            staff_keys,
+            StaffPolicy(
+                idle=timedelta(minutes=settings.staff_session_idle_minutes),
+                absolute=timedelta(hours=settings.staff_session_hours),
+                lockout_after=settings.staff_lockout_attempts,
+                lockout_for=timedelta(minutes=settings.staff_lockout_minutes),
+            ),
+        )
+        app.state.admin = Admin(
+            db=app.state.session_factory,
+            keys=staff_keys,
+            notify=switches_changed,
+            approval_ttl=timedelta(minutes=settings.approval_ttl_minutes),
+        )
+        app.state.staff_login_limiter = RateLimiter(
+            valkey, [Window(60, settings.staff_login_per_minute)], prefix="ratelimit:staff-login"
+        )
         db = app.state.session_factory
         app.state.auth = build_central_auth(
             settings,
@@ -106,11 +196,47 @@ def create_app(
             history_items=settings.history_items_per_turn,
             max_distance=settings.knowledge_max_distance,
         )
+        # Streaming: numbered events per chat, replayable for 24 hours.
+        app.state.event_log = EventLog(
+            db, app.state.valkey, heartbeat_seconds=settings.stream_heartbeat_seconds
+        )
+        app.state.turn_tasks = set()
+
+        # Durable writes: every confirmation card gets a workflow (core/orchestration).
+        vault = DelegationVault(app.state.valkey, vault_key(token_key))
+        steps = CardWriteSteps(db=db, registry=registry, vault=vault, events=app.state.event_log)
+        orchestrator: Orchestrator = (
+            InlineOrchestrator(steps, vault)
+            if settings.orchestrator == "inline"
+            else DbosOrchestrator(settings, vault)
+        )
+        app.state.orchestrator = orchestrator
+
+        async def create_card(
+            sessions: Db,
+            tool: WriteTool,
+            principal: ProductPrincipal,
+            args: BaseModel,
+            policy: ConfirmationPolicy,
+            *,
+            session_id: str | None = None,
+        ) -> ConfirmationCard:
+            return await cards.create(
+                sessions,
+                tool,
+                principal,
+                args,
+                policy,
+                orchestrator=orchestrator,
+                session_id=session_id,
+            )
+
         app.state.assistant = (
             Assistant(
                 model=model,
                 registry=registry,
                 confirmation_policy=confirmation_policy,
+                create_card=create_card,
                 grounder=grounder,
                 grounding_budget_chars=settings.grounding_budget_chars,
             )
@@ -137,6 +263,17 @@ def create_app(
         try:
             yield
         finally:
+            listener.cancel()
+            with suppress(asyncio.CancelledError):
+                await listener
+            kill_switches.install(previous_board)
+            for task in list(app.state.turn_tasks):
+                task.cancel()
+            await asyncio.gather(*app.state.turn_tasks, return_exceptions=True)
+            await recorder.stop()
+            metering.uninstall()
+            model_policy.uninstall()
+            await orchestrator.close()
             await http.aclose()
             await app.state.valkey.aclose()
             await app.state.engine.dispose()
@@ -159,10 +296,22 @@ def create_app(
     app.state.embedder = embedder
     # Built at startup (they need the database): see lifespan.
     app.state.assistant = None
+    app.state.orchestrator = None
+    app.state.event_log = None
+    app.state.turn_tasks = set()
+    app.state.admin_networks = [
+        ipaddress.ip_network(net.strip(), strict=False)
+        for net in settings.admin_allowed_networks.split(",")
+        if net.strip()
+    ]
     app.state.brain = None
     app.state.brain_limiter = None
 
     app.add_middleware(RequestIdMiddleware)
+    # Development only: the public assistant test page (examples/brain-chat) at /demo.
+    demo = Path(__file__).resolve().parents[2] / "examples" / "brain-chat"
+    if settings.is_development and demo.is_dir():
+        app.mount("/demo", StaticFiles(directory=demo, html=True), name="demo")
     errors.register(app)
     for module in ROUTERS:
         app.include_router(module.router)
@@ -170,3 +319,20 @@ def create_app(
 
 
 app = create_app()
+
+
+async def _budget_alert(db: async_sessionmaker[AsyncSession], kind: str, key: str) -> None:
+    """Tell HQ a budget was reached: an audit event (spec 14.6), once per key per process."""
+    try:
+        await auditing.record_alone(
+            db,
+            auditing.Actor("system", "model-policy"),
+            "budget.reached",
+            outcome="blocked" if kind == "product" else "rerouted",
+            target_type=kind,
+            target_id=key,
+        )
+    except Exception as exc:
+        logger.error(
+            "budget alert not recorded: kind=%s key=%s (%s)", kind, key, type(exc).__name__
+        )

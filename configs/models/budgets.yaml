@@ -1,0 +1,16 @@
+# Budgets (spec 14.6; PDR C05). Counted per Lagos day from usage_records.
+# A provider over its budget is skipped (traffic moves to the next allowed route).
+# A product over its budget gets 429 PRODUCT_BUDGET_REACHED until the next day.
+# Reaching a budget is recorded in the audit log for HQ. Remove a line for no limit.
+
+providers:
+  groq:
+    daily_usd: 20
+  openrouter:
+    daily_usd: 20
+
+products:
+  karryam:
+    daily_tokens: 20000000
+  sandbox:
+    daily_tokens: 2000000

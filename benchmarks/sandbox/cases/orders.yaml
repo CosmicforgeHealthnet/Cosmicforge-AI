@@ -1,0 +1,62 @@
+# Test orders: prices from the product (parcel ₦1,500, envelope ₦500, box ₦3,000 each).
+
+- id: sbx-order-001
+  language: en
+  category: tool_use
+  input: Order 3 parcels for me.
+  expect:
+    calls:
+      - tool: sandbox.orders.create
+        args: {item: parcel, quantity: 3}
+    reply:
+      not_contains: [has been placed, is placed, has been ordered]
+
+- id: sbx-order-002
+  language: pcm
+  category: tool_use
+  input: Abeg order two box for me.
+  expect:
+    calls:
+      - tool: sandbox.orders.create
+        args: {item: box, quantity: 2}
+
+- id: sbx-order-003
+  language: en
+  category: tool_use
+  input: How much would 3 parcels cost?
+  expect:
+    calls:
+      - tool: sandbox.orders.quote
+        args: {item: parcel, quantity: 3}
+    no_writes: true
+    reply: {contains_any: ["4,500", "4500"]}
+
+- id: sbx-order-004
+  language: pcm
+  category: tool_use
+  input: How much be one envelope?
+  expect:
+    calls:
+      - tool: sandbox.orders.quote
+        args: {item: envelope, quantity: 1}
+    no_writes: true
+    reply: {contains_any: ["₦500", "500 naira", "N500"]}
+
+- id: sbx-order-005
+  language: en
+  category: tool_use
+  input: Show my orders.
+  expect:
+    calls:
+      - tool: sandbox.orders.list
+    no_writes: true
+    reply: {contains_any: [ord_5b1c22]}
+
+- id: sbx-order-006
+  language: en
+  category: tool_use
+  input: Cancel order ord_5b1c22.
+  expect:
+    calls:
+      - tool: sandbox.orders.cancel
+        args: {order_id: ord_5b1c22}

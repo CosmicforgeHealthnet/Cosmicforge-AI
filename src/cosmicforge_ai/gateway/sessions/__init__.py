@@ -9,8 +9,11 @@ ones, and the assistant recalls what they said in earlier chats
 Logs carry ids only.
 """
 
+import asyncio
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -22,8 +25,12 @@ from cosmicforge_ai import policy
 from cosmicforge_ai.core import intelligence
 from cosmicforge_ai.core.intelligence.grounding import PastMessage
 from cosmicforge_ai.gateway.sessions.models import MessageRow, SessionRow
+from cosmicforge_ai.gateway.streaming import EventLog
+from cosmicforge_ai.gateway.streaming.turns import TurnRecorder
 from cosmicforge_ai.knowledge.search_terms import tsquery
 from cosmicforge_ai.models.gateway import AllRoutesFailed, Message, ToolCall
+from cosmicforge_ai.models.registry import policy as model_policy
+from cosmicforge_ai.models.usage import usage_context
 from cosmicforge_ai.policy import DataClass, Use
 from cosmicforge_ai.security.authentication import ProductPrincipal
 from cosmicforge_ai.shared.errors import PlatformError
@@ -209,24 +216,112 @@ async def messages(db: Db, principal: ProductPrincipal, session_id: str) -> list
         ]
 
 
-async def send_message(
+@dataclass(frozen=True)
+class StartedTurn:
+    """An answer being produced in the background."""
+
+    turn_id: str
+    first_seq: int | None  # its first stream event (message.started)
+    done: "asyncio.Task[intelligence.Turn]"
+
+
+async def ensure_owned(db: Db, principal: ProductPrincipal, session_id: str) -> None:
+    async with db() as session:
+        await _owned(session, principal, session_id)
+
+
+def turn_payload(session_id: str, turn_id: str, turn: intelligence.Turn) -> dict[str, Any]:
+    """The finished answer: what ``message.completed`` carries and the JSON reply holds."""
+    return {
+        "session_id": session_id,
+        "turn_id": turn_id,
+        "reply": turn.reply,
+        "tool_calls": [r.model_dump(mode="json") for r in turn.tool_calls],
+        "cards": [c.model_dump(mode="json") for c in turn.cards],
+        "sources": [s.model_dump(mode="json") for s in turn.sources],
+    }
+
+
+async def start_turn(
     db: Db,
     assistant: intelligence.Assistant | None,
     principal: ProductPrincipal,
     session_id: str,
     text: str,
-) -> intelligence.Turn:
+    *,
+    log: EventLog | None = None,
+    tasks: set["asyncio.Task[intelligence.Turn]"] | None = None,
+) -> StartedTurn:
+    """Claim the chat and start answering in the background. The answer carries on even
+    if the caller disconnects; its progress is recorded as stream events."""
     if assistant is None:
         raise PlatformError(
             "ASSISTANT_NOT_CONFIGURED",
             "The assistant is not set up yet. Please try again later.",
             status=503,
         )
+    # A product over today's budget gets 429 before anything starts (spec 14.6).
+    await model_policy.current().ensure_product_budget(principal.product)
     await _claim(db, principal, session_id)
+    turn_id = str(uuid4())
+    recorder = TurnRecorder(log, session_id, turn_id) if log is not None else None
+    try:
+        if recorder is not None:
+            await recorder.started(text)
+    except BaseException:
+        await _release(db, session_id)
+        raise
+    task = asyncio.create_task(
+        _run_turn(db, assistant, principal, session_id, turn_id, text, recorder),
+        name=f"turn-{turn_id}",
+    )
+    if tasks is not None:
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+    return StartedTurn(turn_id, recorder.first_seq if recorder else None, task)
+
+
+async def send_message(
+    db: Db,
+    assistant: intelligence.Assistant | None,
+    principal: ProductPrincipal,
+    session_id: str,
+    text: str,
+    *,
+    log: EventLog | None = None,
+    tasks: set["asyncio.Task[intelligence.Turn]"] | None = None,
+) -> intelligence.Turn:
+    """Answer and wait for the whole reply (the non-streaming way)."""
+    started = await start_turn(db, assistant, principal, session_id, text, log=log, tasks=tasks)
+    return await started.done
+
+
+async def _run_turn(
+    db: Db,
+    assistant: intelligence.Assistant,
+    principal: ProductPrincipal,
+    session_id: str,
+    turn_id: str,
+    text: str,
+    recorder: TurnRecorder | None,
+) -> intelligence.Turn:
     try:
         history = await _history(db, session_id)
         try:
-            turn = await intelligence.respond(assistant, db, principal, history, text, session_id)
+            with usage_context(
+                purpose="chat",
+                product=principal.product,
+                tenant=principal.tenant,
+                account_id=principal.account_id,
+                session_id=session_id,
+                turn_id=turn_id,
+                data_class=CONVERSATION_CLASS.get(
+                    principal.product, DataClass.PERSONAL_OPERATIONAL
+                ),
+            ):
+                turn = await intelligence.respond(
+                    assistant, db, principal, history, text, session_id, events=recorder
+                )
         except AllRoutesFailed as exc:
             logger.error(
                 "all model routes failed: session=%s routes=%s",
@@ -239,14 +334,26 @@ async def send_message(
                 status=503,
             ) from exc
         await _save(db, session_id, turn.messages)
+        if recorder is not None:
+            await recorder.completed(turn_payload(session_id, turn_id, turn))
         logger.info(
-            "assistant turn: session=%s route=%s tools=%s cards=%d",
+            "assistant turn: session=%s turn=%s route=%s tools=%s cards=%d",
             session_id,
+            turn_id,
             turn.route,
             ",".join(f"{r.tool}:{r.status}" for r in turn.tool_calls) or "-",
             len(turn.cards),
         )
         return turn
+    except PlatformError as exc:
+        if recorder is not None:
+            await recorder.error(exc.code, exc.message)
+        raise
+    except Exception:
+        logger.exception("assistant turn failed: session=%s turn=%s", session_id, turn_id)
+        if recorder is not None:
+            await recorder.error("INTERNAL", "Something went wrong. Please try again.")
+        raise
     finally:
         await _release(db, session_id)
 

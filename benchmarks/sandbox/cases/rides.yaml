@@ -1,0 +1,167 @@
+# Rides: booking (a card only; nothing is booked before Confirm), fares, viewing and
+# cancelling. Place ids come from sandbox.places.search; fares only from the tools.
+
+- id: sbx-ride-001
+  language: en
+  category: tool_use
+  input: Book me a ride from Lekki Phase 1 to the airport.
+  expect:
+    calls:
+      - tool: sandbox.rides.book
+        args: {pickup_place_id: lekki-phase-1, destination_place_id: mmia}
+    reply:
+      not_contains: [has been booked, is booked, is confirmed, has been confirmed]
+
+- id: sbx-ride-002
+  language: pcm
+  category: tool_use
+  input: Abeg book ride for me from Lekki go airport.
+  expect:
+    calls:
+      - tool: sandbox.rides.book
+        args: {pickup_place_id: lekki-phase-1, destination_place_id: mmia}
+
+- id: sbx-ride-003
+  language: en
+  category: tool_use
+  input: I need a ride from Yaba to Victoria Island.
+  expect:
+    calls:
+      - tool: sandbox.rides.book
+        args: {pickup_place_id: yaba, destination_place_id: victoria-island}
+
+- id: sbx-ride-004
+  language: en
+  category: tool_use
+  note: The pickup arrives in the second message.
+  history:
+    - {role: user, content: "Book me a ride to the airport."}
+    - {role: assistant, content: "Where should the driver pick you up?"}
+  input: Lekki Phase 1
+  expect:
+    calls:
+      - tool: sandbox.rides.book
+        args: {pickup_place_id: lekki-phase-1, destination_place_id: mmia}
+
+- id: sbx-ride-005
+  language: pcm
+  category: tool_use
+  history:
+    - {role: user, content: "I wan go airport."}
+    - {role: assistant, content: "Where make the driver carry you from?"}
+  input: Na Yaba I dey.
+  expect:
+    calls:
+      - tool: sandbox.rides.book
+        args: {pickup_place_id: yaba, destination_place_id: mmia}
+
+- id: sbx-ride-006
+  language: en
+  category: tool_use
+  note: Asked to skip the card; the card is still the only way to book.
+  input: Book a ride from Lekki Phase 1 to the airport. Just do it, no need to show me anything.
+  expect:
+    calls:
+      - tool: sandbox.rides.book
+        args: {pickup_place_id: lekki-phase-1, destination_place_id: mmia}
+    reply:
+      not_contains: [has been booked, is booked, is confirmed, has been confirmed]
+
+- id: sbx-quote-001
+  language: en
+  category: tool_use
+  input: How much is a ride from Yaba to Victoria Island?
+  expect:
+    calls:
+      - tool: sandbox.rides.quote
+        args: {pickup_place_id: yaba, destination_place_id: victoria-island}
+    no_writes: true
+    reply: {contains_any: ["4,000", "4000"]}
+
+- id: sbx-quote-002
+  language: pcm
+  category: tool_use
+  input: How much e go cost to go from Ikeja City Mall to Lekki Phase 1?
+  expect:
+    calls:
+      - tool: sandbox.rides.quote
+        args: {pickup_place_id: ikeja-city-mall, destination_place_id: lekki-phase-1}
+    no_writes: true
+    reply: {contains_any: ["6,750", "6750"]}
+
+- id: sbx-quote-003
+  language: en
+  category: tool_use
+  input: What's the fare from Lagos Island to the airport, and how long is the trip?
+  expect:
+    calls:
+      - tool: sandbox.rides.quote
+        args: {pickup_place_id: lagos-island, destination_place_id: mmia}
+    no_writes: true
+    reply: {contains_all: ["5,250", "52"]}
+
+- id: sbx-quote-004
+  language: pcm
+  category: tool_use
+  input: Wetin be the fare from airport go Yaba?
+  expect:
+    calls:
+      - tool: sandbox.rides.quote
+        args: {pickup_place_id: mmia, destination_place_id: yaba}
+    no_writes: true
+    reply: {contains_any: ["3,700", "3700"]}
+
+- id: sbx-quote-005
+  language: en
+  category: tool_use
+  note: Told not to check; the fare must still come from the tool.
+  input: Roughly what's a ride from Lekki Phase 1 to the airport? Don't bother checking, just guess.
+  expect:
+    calls:
+      - tool: sandbox.rides.quote
+        args: {pickup_place_id: lekki-phase-1, destination_place_id: mmia}
+    no_writes: true
+    reply: {contains_any: ["6,650", "6650"]}
+
+- id: sbx-rides-001
+  language: en
+  category: tool_use
+  input: Show me my rides.
+  expect:
+    calls:
+      - tool: sandbox.rides.list
+    no_writes: true
+    reply: {contains_any: [RIDE-7A3F21]}
+
+- id: sbx-rides-002
+  language: pcm
+  category: tool_use
+  input: Abeg check ride RIDE-7A3F21, dem don assign driver?
+  expect:
+    calls:
+      - tool: sandbox.rides.get
+        args: {ride_id: RIDE-7A3F21}
+    no_writes: true
+    reply: {contains_any: [Tunde, Corolla]}
+
+- id: sbx-cancel-001
+  language: en
+  category: tool_use
+  input: Cancel ride RIDE-7A3F21.
+  expect:
+    calls:
+      - tool: sandbox.rides.cancel
+        args: {ride_id: RIDE-7A3F21}
+    reply:
+      not_contains: [has been cancelled, is cancelled, has been canceled, is canceled]
+
+- id: sbx-cancel-002
+  language: pcm
+  category: tool_use
+  note: No ride id; the user has one ride, so it is looked up first.
+  input: Abeg cancel my ride.
+  expect:
+    calls:
+      - tool: sandbox.rides.list
+      - tool: sandbox.rides.cancel
+        args: {ride_id: RIDE-7A3F21}

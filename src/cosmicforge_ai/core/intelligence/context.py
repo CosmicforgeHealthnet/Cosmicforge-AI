@@ -9,12 +9,13 @@ from pathlib import Path
 
 from cosmicforge_ai import policy
 from cosmicforge_ai.models.gateway import Message, ToolSpec
+from cosmicforge_ai.security import kill_switches
 from cosmicforge_ai.security.authentication import ProductPrincipal
 from cosmicforge_ai.tools.registry import AnyTool, ToolRegistry, WriteTool
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 # Versioned prompt per product (configs/agents/<product>.yaml names the same version).
-PROMPTS = {"karryam": "karryam/agent@v0.md", "sandbox": "general/assistant@v0.md"}
+PROMPTS = {"karryam": "karryam/agent@v0.md", "sandbox": "sandbox/agent@v0.md"}
 
 WRITE_NOTE = (
     " This only prepares a confirmation card for the user to approve; it does not do the action."
@@ -41,6 +42,7 @@ def usable_tools(registry: ToolRegistry, principal: ProductPrincipal) -> dict[st
         wire_name(tool.definition.name): tool
         for tool in registry.available_to(principal)
         if policy.allowed(tool.definition.data_class_out, policy.Use.MODEL_CONTEXT)
+        and not kill_switches.board().tool_off(tool.definition.name)
     }
 
 

@@ -25,6 +25,7 @@ from cosmicforge_ai.data.datasets.generate import Options, finalize, generate, r
 from cosmicforge_ai.data.datasets.sets import SCENARIO_SETS
 from cosmicforge_ai.learning import teacher_student
 from cosmicforge_ai.models.router import build_routes
+from cosmicforge_ai.models.usage import usage_context
 from cosmicforge_ai.products.catalog import build_tools
 from cosmicforge_ai.shared.config.settings import Settings, get_settings
 
@@ -66,7 +67,8 @@ def main(argv: list[str] | None = None) -> int:
         return _preview(args.set, args.count, args.seed)
     if args.command == "finalize":
         return _finalize(args.name)
-    return asyncio.run(_generate(args))
+    with usage_context(purpose="dataset"):
+        return asyncio.run(_generate(args))
 
 
 def _preview(set_name: str, count: int, seed: int) -> int:

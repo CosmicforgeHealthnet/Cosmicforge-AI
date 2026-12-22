@@ -8,13 +8,19 @@ A write happens only through a card:
 2. ``confirm``: the facts are read again. If the hash no longer matches (for
    example the price changed) the card is voided and a new one is returned for
    the user to review. Otherwise the card flips to ``confirmed`` exactly once and
-   the write is executed once, keyed by the card id.
+   the write is recorded, keyed by the card id.
+3. The card's durable workflow (``core/orchestration``) then sends the write once,
+   verifies it and reconciles unclear outcomes, surviving crashes. ``confirm`` waits a
+   short while for it and returns what is known; the app polls ``get`` after that.
 
-Confirming the same card again returns the same result and never executes twice.
+Every card has its workflow from the moment it is created. Confirming the same card
+again returns the same result and never executes twice.
 """
 
+import asyncio
 import hashlib
 import json
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -24,7 +30,11 @@ from pydantic import BaseModel
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from cosmicforge_ai.security import authorization
+from cosmicforge_ai.core.orchestration import Orchestrator
+from cosmicforge_ai.core.orchestration import store as workflows
+from cosmicforge_ai.core.orchestration.models import WorkflowRow
+from cosmicforge_ai.core.orchestration.states import WorkflowState
+from cosmicforge_ai.security import authorization, kill_switches
 from cosmicforge_ai.security.authentication import ProductPrincipal
 from cosmicforge_ai.shared.errors import PlatformError
 from cosmicforge_ai.shared.schemas import Money
@@ -45,6 +55,13 @@ from cosmicforge_ai.tools.registry import (
 class ConfirmationPolicy:
     ttl: timedelta
     limits: authorization.SpendingLimits
+    # How long ``confirm`` waits for the workflow before answering with what is known.
+    wait_seconds: float = 25.0
+
+
+WRITE_WORKFLOW = "write"
+# Execution statuses after which ``confirm`` stops waiting.
+SETTLED = (ExecutionStatus.SUCCEEDED, ExecutionStatus.FAILED, ExecutionStatus.UNKNOWN)
 
 
 class ConfirmationCard(BaseModel):
@@ -87,11 +104,21 @@ async def create(
     principal: ProductPrincipal,
     args: BaseModel,
     policy: ConfirmationPolicy,
+    *,
+    orchestrator: Orchestrator | None = None,
+    session_id: str | None = None,
 ) -> ConfirmationCard:
+    """``session_id``: the chat the card came from; its progress is streamed there."""
+    if orchestrator is None:
+        raise _actions_unavailable()
+    await kill_switches.board().ensure_writes(tool.definition.name)
     proposal = await tool.prepare(principal, args)
     async with sessions() as session, session.begin():
         row = _new_row(tool, principal, args, proposal, policy)
+        row.session_id = session_id
         session.add(row)
+        session.add(_new_workflow(row))
+    await _start(sessions, orchestrator, row.id)
     return _card(row)
 
 
@@ -100,8 +127,12 @@ async def get(
     registry: ToolRegistry,
     principal: ProductPrincipal,
     card_id: str,
+    *,
+    orchestrator: Orchestrator | None = None,
 ) -> ConfirmationCard:
-    """The card and, once confirmed, its execution. Re-checks unclear outcomes."""
+    """The card and, once confirmed, its execution. Re-checks unclear outcomes now, with
+    the user's fresh login, and hands that login to the workflow so its own checks can
+    continue too."""
     async with sessions() as session:
         row = await _load(session, principal, card_id)
         execution_row = await execution.get(session, principal, card_id)
@@ -111,6 +142,8 @@ async def get(
         tool = registry.get(row.tool_name)
         if isinstance(tool, WriteTool):
             current = await execution.reconcile(sessions, tool, principal, card_id)
+        if orchestrator is not None:
+            await orchestrator.wake(card_id, principal)
     return _card(row, current)
 
 
@@ -120,7 +153,11 @@ async def confirm(
     principal: ProductPrincipal,
     card_id: str,
     policy: ConfirmationPolicy,
+    *,
+    orchestrator: Orchestrator | None = None,
 ) -> ConfirmationCard:
+    if orchestrator is None:
+        raise _actions_unavailable()
     async with sessions() as session, session.begin():
         row = await _load(session, principal, card_id)
         already_confirmed = row.status == CardStatus.CONFIRMED.value
@@ -132,17 +169,20 @@ async def confirm(
                 row.decided_at = datetime.now(UTC)
                 expired = True
     if already_confirmed:
-        # Repeated taps are safe: report the outcome of the one execution.
-        return await get(sessions, registry, principal, card_id)
+        # Repeated taps are safe: report the outcome of the one execution. The wake-up
+        # covers an API that stopped between confirming and telling the workflow.
+        await orchestrator.wake(card_id, principal)
+        return await _settled(sessions, registry, principal, card_id, policy, orchestrator)
     if expired:
         raise _card_error(CardStatus.EXPIRED)
 
     tool = _tool(registry, row, principal)
+    await kill_switches.board().ensure_writes(tool.definition.name)
     args = tool.definition.input_model.model_validate(row.args)
     # Read the facts again: price, availability, balance, booking state.
     proposal = await tool.prepare(principal, args)
     if binding_hash(principal, tool, row.id, proposal.payload, proposal.amount) != row.binding_hash:
-        await _replace(sessions, tool, principal, row.id, args, proposal, policy)
+        await _replace(sessions, tool, principal, row.id, args, proposal, policy, orchestrator)
 
     async with sessions() as session, session.begin():
         # One user's confirmations are serialised so two cards can't both pass the daily limit.
@@ -173,16 +213,19 @@ async def confirm(
 
     if not flipped:
         # Another confirm won the race; report its outcome instead of executing again.
-        return await get(sessions, registry, principal, card_id)
+        return await _settled(sessions, registry, principal, card_id, policy, orchestrator)
 
-    result = await execution.run(sessions, tool, principal, card_id)
-    async with sessions() as session:
-        row = await _load(session, principal, card_id)
-    return _card(row, result)
+    # The decision is committed; the durable workflow does the rest, as this user.
+    await orchestrator.wake(card_id, principal)
+    return await _settled(sessions, registry, principal, card_id, policy, orchestrator)
 
 
 async def cancel(
-    sessions: async_sessionmaker[AsyncSession], principal: ProductPrincipal, card_id: str
+    sessions: async_sessionmaker[AsyncSession],
+    principal: ProductPrincipal,
+    card_id: str,
+    *,
+    orchestrator: Orchestrator | None = None,
 ) -> ConfirmationCard:
     async with sessions() as session, session.begin():
         row = await _load(session, principal, card_id)
@@ -195,7 +238,44 @@ async def cancel(
         if row.status == CardStatus.PENDING.value:
             row.status = CardStatus.CANCELLED.value
             row.decided_at = datetime.now(UTC)
+    if orchestrator is not None:
+        await orchestrator.wake(card_id)  # its workflow can finish now
     return _card(row)
+
+
+async def expire_if_due(sessions: async_sessionmaker[AsyncSession], card_id: str) -> bool:
+    """Mark a pending card expired once its time is up. True if it is expired."""
+    async with sessions() as session, session.begin():
+        row = await session.get(ConfirmationRow, card_id, with_for_update=True)
+        if row is None:
+            return False
+        if row.status == CardStatus.EXPIRED.value:
+            return True
+        if row.status == CardStatus.PENDING.value and row.expires_at <= datetime.now(UTC):
+            row.status = CardStatus.EXPIRED.value
+            row.decided_at = datetime.now(UTC)
+            return True
+    return False
+
+
+async def decision_of(
+    sessions: async_sessionmaker[AsyncSession], card_id: str
+) -> tuple[CardStatus, float, bool]:
+    """(card status, seconds until it expires, whether it was replaced by a new card)."""
+    async with sessions() as session:
+        row = await session.get(ConfirmationRow, card_id)
+    if row is None:
+        raise LookupError(card_id)
+    seconds_left = (row.expires_at - datetime.now(UTC)).total_seconds()
+    return CardStatus(row.status), seconds_left, row.replaced_by is not None
+
+
+async def owner_of(sessions: async_sessionmaker[AsyncSession], card_id: str) -> ConfirmationRow:
+    async with sessions() as session:
+        row = await session.get(ConfirmationRow, card_id)
+    if row is None:
+        raise LookupError(card_id)
+    return row
 
 
 # ─── helpers ──────────────────────────────────────────────────────────────────
@@ -243,11 +323,15 @@ async def _replace(
     args: BaseModel,
     proposal: Proposal,
     policy: ConfirmationPolicy,
+    orchestrator: Orchestrator,
 ) -> None:
     """Void a card whose facts changed and raise with the replacement card."""
     async with sessions() as session, session.begin():
         new_row = _new_row(tool, principal, args, proposal, policy)
+        old = await session.get(ConfirmationRow, old_id)
+        new_row.session_id = old.session_id if old else None
         session.add(new_row)
+        session.add(_new_workflow(new_row))
         await session.execute(
             update(ConfirmationRow)
             .where(ConfirmationRow.id == old_id, ConfirmationRow.status == CardStatus.PENDING.value)
@@ -255,12 +339,77 @@ async def _replace(
                 status=CardStatus.VOID.value, replaced_by=new_row.id, decided_at=datetime.now(UTC)
             )
         )
+    await _start(sessions, orchestrator, new_row.id)
+    await orchestrator.wake(old_id)  # the old card's workflow can finish now
     raise PlatformError(
         "CARD_CHANGED",
         "Something changed since you saw this (for example the price). "
         "Please review the new details.",
         status=409,
         data={"card": _card(new_row).model_dump(mode="json")},
+    )
+
+
+def _new_workflow(row: ConfirmationRow) -> WorkflowRow:
+    now = datetime.now(UTC)
+    state = WorkflowState.AWAITING_CONFIRMATION.value
+    return WorkflowRow(
+        id=row.id,
+        kind=WRITE_WORKFLOW,
+        product=row.product,
+        account_id=row.account_id,
+        subject=row.tool_name,
+        state=state,
+        history=[{"state": state, "at": now.isoformat()}],
+        attempts=0,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+async def _start(
+    sessions: async_sessionmaker[AsyncSession], orchestrator: Orchestrator, card_id: str
+) -> None:
+    """Start the card's workflow. A card without one could never run, so if it can't be
+    started the card is withdrawn."""
+    try:
+        await orchestrator.start_write(card_id)
+    except Exception as exc:
+        async with sessions() as session, session.begin():
+            await session.execute(
+                update(ConfirmationRow)
+                .where(ConfirmationRow.id == card_id)
+                .values(status=CardStatus.CANCELLED.value, decided_at=datetime.now(UTC))
+            )
+        await workflows.move(sessions, card_id, WorkflowState.CANCELLED, error_code="NOT_STARTED")
+        raise _actions_unavailable() from exc
+
+
+async def _settled(
+    sessions: async_sessionmaker[AsyncSession],
+    registry: ToolRegistry,
+    principal: ProductPrincipal,
+    card_id: str,
+    policy: ConfirmationPolicy,
+    orchestrator: Orchestrator,
+) -> ConfirmationCard:
+    """Wait up to ``policy.wait_seconds`` for the write's outcome, then report it."""
+    deadline = time.monotonic() + policy.wait_seconds
+    pause = 0.05
+    while time.monotonic() < deadline:
+        status = await execution.status_of(sessions, card_id)
+        if status in SETTLED:
+            break
+        await asyncio.sleep(pause)
+        pause = min(pause * 2, 0.5)
+    return await get(sessions, registry, principal, card_id, orchestrator=orchestrator)
+
+
+def _actions_unavailable() -> PlatformError:
+    return PlatformError(
+        "ACTIONS_UNAVAILABLE",
+        "Actions can't be carried out right now. Please try again shortly.",
+        status=503,
     )
 
 

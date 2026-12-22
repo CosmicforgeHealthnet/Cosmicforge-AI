@@ -22,7 +22,11 @@ async def clear_tables() -> None:
         await connection.execute(
             text(
                 "TRUNCATE confirmations, tool_executions, assistant_messages, "
-                "assistant_sessions, knowledge_chunks, knowledge_documents, product_keys"
+                "assistant_sessions, knowledge_chunks, knowledge_documents, product_keys, "
+                "workflows, idempotency_keys, kill_switches, approval_requests, staff_challenges, "
+                "staff_sessions, staff_recovery_codes, staff_mfa, staff_accounts, "
+                "admin_audit_events, stream_events, usage_records, "
+                "evaluation_results, evaluation_runs"
             )
         )
         # Back to what migration 0004 leaves: only Karryam, switched on.

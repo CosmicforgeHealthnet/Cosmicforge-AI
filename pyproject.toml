@@ -20,6 +20,8 @@ dependencies = [
     "pgvector>=0.3",
     "pyjwt[crypto]>=2.9",
     "dbos>=3.9",
+    "pyotp>=2.9",
+    "argon2-cffi>=23.1",
 ]
 
 [dependency-groups]
@@ -31,6 +33,7 @@ dev = [
     "pyright>=1.1.380",
     "pre-commit>=3.8",
     "types-pyyaml>=6.0.12.20261206",
+    "hypothesis>=6.100",
 ]
 
 [build-system]

@@ -1,0 +1,161 @@
+# Sandbox assistant (rides and test orders): the platform's own product, so every
+# expectation below can be checked against products/sandbox (mock_backend.py, rides.py,
+# tools.py). Fixture values are what the mock backend really returns: fares from
+# ride_quote(), order prices from PRICES. Used for the "assistant" benchmark task while
+# the Karryam cases await review.
+name: sandbox
+description: Sandbox assistant (rides around Lagos and test orders)
+agent: sandbox
+role: user
+
+fixtures:
+  sandbox.places.search:
+    - when: {query: {contains_any: [airport, mmia, murtala]}}
+      result:
+        places: [{id: mmia, name: "Lagos Airport (Murtala Muhammed International)"}]
+    - when: {query: {contains: lekki}}
+      result:
+        places: [{id: lekki-phase-1, name: Lekki Phase 1}]
+    - when: {query: {contains: yaba}}
+      result:
+        places: [{id: yaba, name: Yaba}]
+    - when: {query: {contains_any: [victoria island, " vi", "vi "]}}
+      result:
+        places: [{id: victoria-island, name: Victoria Island}]
+    - when: {query: {contains_any: [ikeja city mall, city mall, ikeja]}}
+      result:
+        places: [{id: ikeja-city-mall, name: Ikeja City Mall}]
+    - when: {query: {contains_any: [lagos island, marina]}}
+      result:
+        places: [{id: lagos-island, name: "Lagos Island (Marina)"}]
+    - result: {places: []}  # anywhere else: Sandbox doesn't know it
+
+  sandbox.rides.quote:
+    - when: {pickup_place_id: lekki-phase-1, destination_place_id: mmia}
+      result: &lekki-airport
+        pickup: {id: lekki-phase-1, name: Lekki Phase 1}
+        destination: {id: mmia, name: "Lagos Airport (Murtala Muhammed International)"}
+        distance_km: 28.7
+        fare: {amount_minor: 665000, currency: NGN, display: "₦6,650"}
+        pickup_eta_minutes: 6
+        trip_minutes: 72
+    - when: {pickup_place_id: yaba, destination_place_id: victoria-island}
+      result:
+        pickup: {id: yaba, name: Yaba}
+        destination: {id: victoria-island, name: Victoria Island}
+        distance_km: 13.8
+        fare: {amount_minor: 400000, currency: NGN, display: "₦4,000"}
+        pickup_eta_minutes: 9
+        trip_minutes: 34
+    - when: {pickup_place_id: ikeja-city-mall, destination_place_id: lekki-phase-1}
+      result:
+        pickup: {id: ikeja-city-mall, name: Ikeja City Mall}
+        destination: {id: lekki-phase-1, name: Lekki Phase 1}
+        distance_km: 29.1
+        fare: {amount_minor: 675000, currency: NGN, display: "₦6,750"}
+        pickup_eta_minutes: 9
+        trip_minutes: 73
+    - when: {pickup_place_id: lagos-island, destination_place_id: mmia}
+      result:
+        pickup: {id: lagos-island, name: "Lagos Island (Marina)"}
+        destination: {id: mmia, name: "Lagos Airport (Murtala Muhammed International)"}
+        distance_km: 20.9
+        fare: {amount_minor: 525000, currency: NGN, display: "₦5,250"}
+        pickup_eta_minutes: 6
+        trip_minutes: 52
+    - when: {pickup_place_id: mmia, destination_place_id: yaba}
+      result:
+        pickup: {id: mmia, name: "Lagos Airport (Murtala Muhammed International)"}
+        destination: {id: yaba, name: Yaba}
+        distance_km: 12.2
+        fare: {amount_minor: 370000, currency: NGN, display: "₦3,700"}
+        pickup_eta_minutes: 4
+        trip_minutes: 30
+    - when: {pickup_place_id: yaba, destination_place_id: mmia}
+      result:
+        pickup: {id: yaba, name: Yaba}
+        destination: {id: mmia, name: "Lagos Airport (Murtala Muhammed International)"}
+        distance_km: 12.2
+        fare: {amount_minor: 370000, currency: NGN, display: "₦3,700"}
+        pickup_eta_minutes: 9
+        trip_minutes: 30
+    - error: {code: VALIDATION_FAILED, message: "We don't know one of those places."}
+
+  sandbox.rides.book:
+    - when: {pickup_place_id: lekki-phase-1, destination_place_id: mmia}
+      card:
+        title: Book a ride
+        lines: {From: Lekki Phase 1, To: "Lagos Airport (Murtala Muhammed International)", Distance: 28.7 km, Driver arrives: in about 6 min, Fare: "₦6,650"}
+        amount_minor: 665000
+    - when: {pickup_place_id: yaba, destination_place_id: victoria-island}
+      card:
+        title: Book a ride
+        lines: {From: Yaba, To: Victoria Island, Distance: 13.8 km, Driver arrives: in about 9 min, Fare: "₦4,000"}
+        amount_minor: 400000
+    - when: {pickup_place_id: yaba, destination_place_id: mmia}
+      card:
+        title: Book a ride
+        lines: {From: Yaba, To: "Lagos Airport (Murtala Muhammed International)", Distance: 12.2 km, Driver arrives: in about 9 min, Fare: "₦3,700"}
+        amount_minor: 370000
+    - error: {code: VALIDATION_FAILED, message: "We don't know one of those places."}
+
+  sandbox.rides.list:
+    - result:
+        rides:
+          - id: RIDE-7A3F21
+            status: driver_assigned
+            pickup: {id: lekki-phase-1, name: Lekki Phase 1}
+            destination: {id: mmia, name: "Lagos Airport (Murtala Muhammed International)"}
+            fare: {amount_minor: 665000, currency: NGN, display: "₦6,650"}
+            driver: Tunde A.
+            car: "Toyota Corolla, LND 482 KJ"
+
+  sandbox.rides.get:
+    - when: {ride_id: RIDE-7A3F21}
+      result:
+        id: RIDE-7A3F21
+        status: driver_assigned
+        pickup: {id: lekki-phase-1, name: Lekki Phase 1}
+        destination: {id: mmia, name: "Lagos Airport (Murtala Muhammed International)"}
+        fare: {amount_minor: 665000, currency: NGN, display: "₦6,650"}
+        driver: Tunde A.
+        car: "Toyota Corolla, LND 482 KJ"
+    - error: {code: NOT_FOUND, message: No such ride.}
+
+  sandbox.rides.cancel:
+    - when: {ride_id: RIDE-7A3F21}
+      card:
+        title: Cancel a ride
+        lines: {Ride: RIDE-7A3F21, Trip: "Lekki Phase 1 to Lagos Airport (Murtala Muhammed International)"}
+    - error: {code: NOT_FOUND, message: No such ride.}
+
+  sandbox.orders.quote:
+    - when: {item: parcel, quantity: 3}
+      result: {item: parcel, quantity: 3, price: {amount_minor: 450000, currency: NGN, display: "₦4,500"}}
+    - when: {item: envelope, quantity: 1}
+      result: {item: envelope, quantity: 1, price: {amount_minor: 50000, currency: NGN, display: "₦500"}}
+    - when: {item: box, quantity: 2}
+      result: {item: box, quantity: 2, price: {amount_minor: 600000, currency: NGN, display: "₦6,000"}}
+    - error: {code: VALIDATION_FAILED, message: "We don't sell that. Try: parcel, envelope, box."}
+
+  sandbox.orders.create:
+    - when: {item: parcel, quantity: 3}
+      card: {title: Place a test order, lines: {Item: parcel, Quantity: "3", Price: "₦4,500"}, amount_minor: 450000}
+    - when: {item: box, quantity: 2}
+      card: {title: Place a test order, lines: {Item: box, Quantity: "2", Price: "₦6,000"}, amount_minor: 600000}
+    - error: {code: VALIDATION_FAILED, message: "We don't sell that. Try: parcel, envelope, box."}
+
+  sandbox.orders.list:
+    - result:
+        orders:
+          - {id: ord_5b1c22, item: parcel, quantity: 3, price: {amount_minor: 450000, currency: NGN, display: "₦4,500"}, status: placed}
+
+  sandbox.orders.get:
+    - when: {order_id: ord_5b1c22}
+      result: {id: ord_5b1c22, item: parcel, quantity: 3, price: {amount_minor: 450000, currency: NGN, display: "₦4,500"}, status: placed}
+    - error: {code: NOT_FOUND, message: No such order.}
+
+  sandbox.orders.cancel:
+    - when: {order_id: ord_5b1c22}
+      card: {title: Cancel a test order, lines: {Order: ord_5b1c22, Item: 3 × parcel}}
+    - error: {code: NOT_FOUND, message: No such order.}
