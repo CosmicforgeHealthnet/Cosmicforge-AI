@@ -1,6 +1,7 @@
 # Single shared VPS: the whole stack on one host, next to other teams' containers.
-# Own project name = own network, volume and container names. Only nginx is published,
-# and only on localhost; the host's main gateway (or an SSH tunnel) reaches it there.
+# Own project name = own network, volume and container names. Only nginx is reachable:
+# by the shared gateway over its network (deployments/nginx/gateway.inc serves
+# https://ai.cosmicforgetech.com), and on 127.0.0.1:18200 for an SSH tunnel.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile models up -d --build
 #
@@ -21,6 +22,9 @@ services:
     mem_limit: 1536m
     environment:
       CPU_MODEL_BASE_URL: http://cpu-models:8080/v1
+      # Only our nginx can reach the API (no published port), so trust its
+      # X-Forwarded-* headers: per-caller limits then see the real client address.
+      FORWARDED_ALLOW_IPS: "*"
 
   worker:
     mem_limit: 1g
@@ -39,3 +43,13 @@ services:
       - ./deployments/nginx/cosmicforge-ai.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - api
+    networks:
+      default:
+      gateway:
+        aliases: [cosmicforge-ai-nginx]
+
+networks:
+  # The shared gateway's network, so it reaches our nginx by name (gateway.inc).
+  gateway:
+    name: cosmic_network_dev
+    external: true
