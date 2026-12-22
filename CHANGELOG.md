@@ -5,6 +5,8 @@ All notable changes to this project are recorded here.
 ## [Unreleased]
 
 ### Added
+- Sandbox demo app at `/demo/sandbox.html` (development only): sign in as a sandbox user, chats, streamed answers with tool steps, confirmation cards, the live chat stream with action progress, and an event log. `/demo/guide.html` explains sessions, streaming, confirmation and connecting a product.
+- Single-VPS deployment: production (`main`, https://ai.cosmicforgetech.com) and staging (`staging`, https://dev-ai.cosmicforgetech.com) side by side with one shared CPU model (`docker-compose.vps.yml`, `deployments/nginx/`).
 - Sandbox evaluation suite (`benchmarks/sandbox/`, 34 cases, 38% Pidgin): rides, orders, clarification, refusals, out-of-scope and hidden instructions, with fixtures taken from the sandbox product itself. The benchmark's `assistant` task now uses `sandbox` + `safety` while the Karryam cases await review.
 - Model benchmark on a free Kaggle GPU (`python -m cosmicforge_ai.models.benchmark.kaggle_job`, `make benchmark-kaggle`): private dataset and notebook, the laptop's exact model file (verified by SHA-256) and llama.cpp release; secrets, data and documents are never bundled.
 - `CHAT_ROUTE_ORDER` (default `cpu,groq,openrouter`): signed-in chats ask our own model first, like the brain. `CPU_MODEL_TIMEOUT_SECONDS` (default 90) before the next route answers.

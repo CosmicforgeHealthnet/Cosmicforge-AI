@@ -3,7 +3,9 @@
 Every message to the assistant **streams by default**: the reply arrives piece by piece as
 **Server-Sent Events (SSE)** over a normal HTTP response. There are no WebSockets. A working
 example of the public endpoint is in [`examples/brain-chat`](../../examples/brain-chat/),
-served by the API at **`/demo`** in development. Server design:
+served by the API at **`/demo`** in development; **`/demo/sandbox.html`** is the signed-in
+version (chats, cards, the live stream and an event log) on the pretend `sandbox` product.
+Server design:
 [streaming](../core/streaming.md).
 
 ## The two connections

@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CosmicForge Assistant · how it works</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="guide-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">CosmicForge</span>
+      <span class="brand-sub">Assistant · how chats, streaming and confirmation work</span>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn-quiet" href="sandbox.html">Sandbox app</a>
+      <a class="btn-quiet" href="./">Public brain</a>
+      <a class="btn-quiet" href="/docs">API (Swagger)</a>
+    </div>
+  </header>
+
+  <main class="guide">
+    <nav class="guide-toc" aria-label="Contents">
+      <a href="#overview">Overview</a>
+      <a href="#signin">1. Signing in</a>
+      <a href="#chats">2. Chats</a>
+      <a href="#streaming">3. Streaming</a>
+      <a href="#cards">4. Confirmation</a>
+      <a href="#recovery">5. Drops and retries</a>
+      <a href="#integrate">6. Connect your product</a>
+      <a href="#sandbox">7. The sandbox</a>
+    </nav>
+
+    <article>
+      <section id="overview">
+        <h1>How the assistant works in a product app</h1>
+        <p>A product app (Karryam, CF Meet, HealthNet…) shows a chat screen. The user writes in plain
+          language; CosmicForge AI reads live facts from the product <strong>as that user</strong>,
+          answers, and prepares actions. <strong>Nothing changes in the product until the user
+          taps Confirm</strong> on a card.</p>
+        <pre class="diagram">
+ App                              CosmicForge AI                         Product API
+  │ POST /v1/sessions  ─────────►  new chat (session_id)
+  │ GET  /v1/sessions/{id}/stream ► stays open: progress, catch-up
+  │ POST /v1/sessions/{id}/messages
+  │   "Book me a ride to the airport"
+  │                                 plans: search places, get a quote ──► reads, as the user
+  │ ◄── message.started, tool.*, message.delta, confirmation.required, message.completed
+  │
+  │ user taps Confirm
+  │ POST /v1/confirmations/{card}/confirm
+  │                                 re-reads the facts, then writes once ──► Idempotency-Key
+  │                                 reads it back to verify
+  │ ◄── (on the stream) workflow.progress … workflow.completed {reference}</pre>
+        <p>The model only <em>proposes</em>. Deterministic code decides what may run: who the user is,
+          what they may do, spending limits, and the confirmation itself.</p>
+      </section>
+
+      <section id="signin">
+        <h2>1. Signing in: one token per app and user</h2>
+        <ol>
+          <li>The user is already signed in to your app.</li>
+          <li>Your app asks <strong>your backend</strong> for an assistant token (for example
+            <code>POST /ai-token</code>).</li>
+          <li>Your backend signs a 60-second <strong>service assertion</strong> (a JWT, EdDSA, with
+            your private key) and calls <code>POST /v1/auth/token</code> with
+            <code>{"product_assertion": "…", "user_token": "&lt;the user's own login&gt;"}</code>.</li>
+          <li>CosmicForge checks which product is calling, asks your API who the user is
+            (<code>/me</code>), and returns a <strong>5-minute assistant token</strong> bound to your
+            product and that user.</li>
+          <li>Your app sends <code>Authorization: Bearer &lt;assistant token&gt;</code> on every call. Get
+            a new one before it expires, or on <code>401</code>, and repeat the call once. On sign-out:
+            <code>DELETE /v1/auth/token</code>.</li>
+        </ol>
+        <p class="callout">The private key stays on your servers; an app can't keep a secret. The app
+          only ever holds a token that expires in minutes and works only for its own user. The
+          assistant never gets an admin key: it always acts with the user's own login.</p>
+        <p><strong>Development only:</strong> the sandbox skips the backend step. Its users send
+          <code>Authorization: Bearer sandbox:&lt;name&gt;</code> with <code>X-CF-Product: sandbox</code>.
+          That shortcut, the sandbox and this page are off in production.</p>
+      </section>
+
+      <section id="chats">
+        <h2>2. Chats (sessions)</h2>
+        <p>A chat is like a conversation in a chat app. It belongs to one user in one app; another
+          user, or the same user in another CosmicForge app, never sees it.</p>
+        <table>
+          <thead><tr><th>The user…</th><th>The app calls</th></tr></thead>
+          <tbody>
+            <tr><td>taps <em>New chat</em></td><td><code>POST /v1/sessions</code> → <code>session_id</code></td></tr>
+            <tr><td>opens a chat</td><td><code>GET /v1/sessions/{id}/stream</code> (keep it open)</td></tr>
+            <tr><td>sends a message</td><td><code>POST /v1/sessions/{id}/messages</code> <code>{"message": "…"}</code></td></tr>
+            <tr><td>opens the chat list</td><td><code>GET /v1/sessions</code> (newest first, titled from the first message)</td></tr>
+            <tr><td>reopens an old chat</td><td><code>GET /v1/sessions/{id}/messages</code></td></tr>
+            <tr><td>renames / deletes</td><td><code>PATCH</code> / <code>DELETE /v1/sessions/{id}</code>; <code>DELETE /v1/sessions</code> deletes all</td></tr>
+          </tbody>
+        </table>
+        <p>Before every answer the assistant looks up the app's knowledge base and what this user said
+          in earlier chats <em>in this app</em>, and lists what it used in <code>sources</code>
+          (<code>k1</code> knowledge, <code>c1</code> an earlier chat). Deleting a chat removes it from
+          what can be recalled. Health chats are never recalled into other chats.</p>
+        <p>One message at a time per chat: a second message while one is being answered gets
+          <code>409 SESSION_BUSY</code>.</p>
+      </section>
+
+      <section id="streaming">
+        <h2>3. Streaming: answers appear as they are written</h2>
+        <p>Sending a message returns <strong>Server-Sent Events</strong> over a normal HTTP response (no
+          WebSockets). Send <code>Accept: application/json</code> instead to get one JSON reply.</p>
+        <h3>Two connections</h3>
+        <table>
+          <thead><tr><th>Connection</th><th>Carries</th><th>Ends</th></tr></thead>
+          <tbody>
+            <tr><td><code>POST /v1/sessions/{id}/messages</code></td><td>this answer</td><td>at <code>message.completed</code> or <code>error</code></td></tr>
+            <tr><td><code>GET /v1/sessions/{id}/stream</code></td><td>everything in the chat: answers (also from other devices), <strong>progress of confirmed actions</strong>, expiries</td><td>when the app leaves; reconnect with <code>Last-Event-ID</code></td></tr>
+          </tbody>
+        </table>
+        <h3>Each event</h3>
+        <pre>id: 44
+event: message.delta
+data: {"seq":44,"type":"message.delta","session_id":"…","turn_id":"…",
+       "workflow_id":null,"data":{"text":"It's ₦3,000 "}}</pre>
+        <p><code>id</code> = <code>seq</code>, the event's number in the chat: 1, 2, 3… with no gaps. The
+          browser's <code>EventSource</code> can't send headers or POST, so read the response with
+          <code>fetch</code> (see <code>readEvents</code> in <code>sandbox.js</code>).</p>
+        <table>
+          <thead><tr><th>Event</th><th><code>data</code></th><th>Show</th></tr></thead>
+          <tbody>
+            <tr><td><code>message.started</code></td><td><code>turn_id</code>, <code>user_message</code></td><td>typing indicator</td></tr>
+            <tr><td><code>tool.started</code></td><td><code>tool</code>, <code>label</code></td><td>the label, e.g. "Checking the price…"</td></tr>
+            <tr><td><code>tool.completed</code> / <code>tool.failed</code></td><td><code>tool</code></td><td>clear the label</td></tr>
+            <tr><td><code>message.delta</code></td><td><code>text</code></td><td><strong>append</strong> to the answer</td></tr>
+            <tr><td><code>confirmation.required</code></td><td>the card</td><td>the card with Confirm / Cancel</td></tr>
+            <tr><td><code>message.completed</code></td><td><code>reply</code>, <code>cards</code>, <code>sources</code>, <code>tool_calls</code></td><td>the final text (replaces the pieces)</td></tr>
+            <tr><td><code>error</code></td><td><code>code</code>, <code>message</code></td><td><code>message</code> as it is</td></tr>
+            <tr><td><code>workflow.progress</code></td><td><code>state</code>, <code>message</code></td><td>"Doing it now…"</td></tr>
+            <tr><td><code>workflow.completed</code></td><td><code>reference</code>, <code>result</code></td><td>done, with the booking/order id</td></tr>
+            <tr><td><code>workflow.failed</code></td><td><code>code</code>, <code>message</code></td><td>why nothing was done</td></tr>
+            <tr><td><code>confirmation.expired</code></td><td><code>card_id</code></td><td>grey the card out</td></tr>
+          </tbody>
+        </table>
+        <p>An answer goes <code>message.started → (tool.started → tool.completed)* → message.delta* →
+          confirmation.required? → message.completed</code>. A confirmed action goes
+          <code>workflow.progress → … → workflow.completed</code> or <code>workflow.failed</code>;
+          its <code>workflow_id</code> is the card's id.</p>
+      </section>
+
+      <section id="cards">
+        <h2>4. Confirmation: the card is the only approval</h2>
+        <p>When the assistant wants to book, cancel, pay or report, it returns a <strong>card</strong>:
+          the exact details (<code>lines</code>), the <code>amount</code> as the product priced it, and
+          <code>expires_at</code> (5 minutes). Text like "shall I book it?" is never an approval.</p>
+        <ol>
+          <li>Show the card. Confirm: <code>POST /v1/confirmations/{card_id}/confirm</code>. Decline:
+            <code>POST /v1/confirmations/{card_id}/cancel</code>.</li>
+          <li>Before acting, the live facts are read again. If the price or details changed, you get
+            <code>409 CARD_CHANGED</code> with the new card in <code>detail.data.card</code>: show it
+            instead.</li>
+          <li>The action runs in the background, survives restarts, is sent <strong>once</strong> with an
+            idempotency key, and is read back from the product to verify it.</li>
+        </ol>
+        <table>
+          <thead><tr><th><code>execution.status</code></th><th>Meaning</th><th>Do</th></tr></thead>
+          <tbody>
+            <tr><td><code>succeeded</code></td><td>done, confirmed by the product</td><td>show <code>execution.reference</code></td></tr>
+            <tr><td><code>failed</code></td><td>not done</td><td>show <code>execution.message</code></td></tr>
+            <tr><td><code>executing</code></td><td>still running</td><td>wait for the stream, or poll <code>GET /v1/confirmations/{card_id}</code></td></tr>
+            <tr><td><code>unknown</code></td><td>sent, not yet confirmed by the product</td><td><strong>never confirm again</strong>; it is checked automatically</td></tr>
+          </tbody>
+        </table>
+        <p>Confirming the same card twice is safe: the action runs once. Limits: ₦20,000 per action and
+          ₦50,000 per user per day through the assistant; above that, <code>403
+          REAUTHENTICATION_REQUIRED</code> (the PIN in your app).</p>
+      </section>
+
+      <section id="recovery">
+        <h2>5. Dropped connections and retries</h2>
+        <ul>
+          <li><strong>Remember the last <code>id</code></strong> you showed. After a drop, reconnect the GET
+            with <code>Last-Event-ID</code>: only what you missed is sent (events are kept 24 hours).</li>
+          <li><strong>Skip any <code>seq</code> you already showed.</strong> The POST and the GET can carry
+            the same event.</li>
+          <li><strong>Never resend a message after a drop.</strong> If unsure it arrived, resend it with
+            the <strong>same <code>Idempotency-Key</code></strong>: the first answer is replayed, the
+            assistant isn't asked twice.</li>
+          <li><code>message.completed</code> is the truth for the final text; deltas are for showing it
+            live. Show error <code>message</code> texts as they are.</li>
+          <li>Stopping the wait (closing the POST) doesn't stop the answer: it finishes on the server
+            and arrives on the GET.</li>
+        </ul>
+      </section>
+
+      <section id="integrate">
+        <h2>6. Connecting a CosmicForge product</h2>
+        <h3>Your backend</h3>
+        <ol>
+          <li>Make an Ed25519 key pair; send HQ the <strong>public</strong> key and keep the private key in
+            your secret manager. HQ registers your product and key id.</li>
+          <li>Add <code>POST /ai-token</code> for signed-in users: sign the assertion
+            (<code>iss</code> your product id, <code>aud</code> <code>cosmicforge-ai</code>, <code>exp</code>
+            ≤ 60 s, a new <code>jti</code> each time) and exchange it at <code>POST /v1/auth/token</code>.</li>
+        </ol>
+        <h3>Your existing API: five capabilities</h3>
+        <ol>
+          <li><strong>Who am I:</strong> the user's own token → user id, status, role. <code>401</code> when
+            expired or revoked.</li>
+          <li><strong>Idempotent writes:</strong> every write honours <code>Idempotency-Key</code>; the same
+            key returns the original result, never a duplicate (kept ≥ 24 h).</li>
+          <li><strong>Status lookup:</strong> "did the write with this key happen, and its id?" We ask this
+            before ever trying again.</li>
+          <li><strong>Outcome webhooks</strong> (signed): completed/cancelled/failed operations, and identity
+            changes (signed out everywhere, password changed, blocked).</li>
+          <li><strong>Staging</strong> that matches production, with test users for each role.</li>
+        </ol>
+        <p>Prices, balances, availability and bookings always come from your API; the assistant never
+          computes them.</p>
+        <h3>Your app</h3>
+        <ol>
+          <li><code>GET /v1/status</code> (no sign-in) to show or hide the assistant.</li>
+          <li>Get a token from <code>/ai-token</code> when the assistant opens; refresh before
+            <code>expires_in</code> or on <code>401</code>.</li>
+          <li>Chat list, chat screen and cards exactly as in sections 2–5 (this sandbox page is a
+            working reference: <code>sandbox.js</code>).</li>
+          <li>Errors: <code>503 PRODUCT_PAUSED</code> → hide the assistant (your app keeps working);
+            <code>429 RATE_LIMITED</code> / <code>PRODUCT_BUDGET_REACHED</code> → show the message;
+            <code>409 SESSION_BUSY</code> → wait for the current answer.</li>
+          <li>On sign-out: <code>DELETE /v1/auth/token</code>.</li>
+        </ol>
+        <p>Your backend can read its own model usage (for charging users) with <code>GET /v1/usage</code>,
+          signed like the token request. Full guide in the repository:
+          <code>docs/integration/product-onboarding.md</code>; events: <code>docs/api/streaming.md</code>.</p>
+      </section>
+
+      <section id="sandbox">
+        <h2>7. The sandbox</h2>
+        <p>A pretend product that behaves the way every connected product's API must: per-user access,
+          idempotent writes and status lookup. It sells test <strong>rides</strong> between Lagos places
+          (the airport, Lekki Phase 1, Ikeja City Mall, Victoria Island, Yaba, Lagos Island) and test
+          <strong>orders</strong> (parcel, envelope, box). It computes every price. Its rides and orders
+          live in memory: restarting it forgets them; chats stay.</p>
+        <p>Try: <em>"Book me a ride from Ikeja City Mall to the airport"</em> → a card → Confirm →
+          watch <code>workflow.progress</code> and <code>workflow.completed</code> in the event log →
+          <em>"Show my rides"</em> → <em>"Cancel that ride"</em>.</p>
+        <p class="callout">Development and staging only. In production this page, the sandbox and the
+          <code>sandbox:</code> sign-in don't exist.</p>
+      </section>
+    </article>
+  </main>
+</body>
+</html>
