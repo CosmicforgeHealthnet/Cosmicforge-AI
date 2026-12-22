@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CosmicForge Assistant · sandbox</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">CosmicForge</span>
+      <span class="brand-sub">Assistant · sandbox app (development only)</span>
+    </div>
+    <div class="topbar-actions">
+      <span id="status" class="status" data-state="idle" role="status">Signed out</span>
+      <a class="btn-quiet" href="guide.html" target="_blank" rel="noopener">How it works</a>
+      <a class="btn-quiet" href="/sandbox/docs" target="_blank" rel="noopener"
+         title="The pretend product's own API: what a connected product must offer">Sandbox backend API</a>
+      <button id="log-toggle" class="btn-quiet" type="button" aria-pressed="false">Event log</button>
+      <a class="btn-quiet" href="./">Public brain</a>
+      <button id="signout" class="btn-quiet" type="button" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <!-- Sign in: a sandbox user is just a name; the token is "sandbox:<name>". -->
+  <main class="signin" id="signin">
+    <form class="signin-card" id="signin-form">
+      <h1>Sign in to the sandbox app</h1>
+      <p>The sandbox is a pretend ride and parcel company in Lagos. Pick any name: each name is
+        its own test user with its own chats, rides and orders.</p>
+      <label for="name">Test user name</label>
+      <input id="name" maxlength="40" pattern="[A-Za-z0-9]+" placeholder="ada" required
+             autocomplete="off" spellcheck="false">
+      <p class="hint">Letters and digits only. Sent as <code>Authorization: Bearer sandbox:&lt;name&gt;</code>
+        with <code>X-CF-Product: sandbox</code>.</p>
+      <button class="btn-primary" type="submit">Sign in</button>
+      <p class="notice" id="signin-error" hidden></p>
+    </form>
+  </main>
+
+  <div class="workspace" id="workspace" hidden>
+    <aside class="sidebar">
+      <button id="new-chat" class="btn-primary" type="button">New chat</button>
+      <p class="sidebar-label">Your chats</p>
+      <ul class="chats" id="chats"></ul>
+    </aside>
+
+    <section class="chat-pane">
+      <main class="chat" id="chat" aria-live="polite">
+        <section class="empty" id="empty">
+          <h1>What can I do for you?</h1>
+          <p>Places: the airport, Lekki, Ikeja City Mall, Victoria Island, Yaba, Lagos Island.
+            Anything that books or cancels comes back as a card for you to confirm.</p>
+          <div class="suggestions">
+            <button type="button" class="suggestion">Book me a ride from Ikeja City Mall to the airport</button>
+            <button type="button" class="suggestion">How much is a ride from Lekki to VI?</button>
+            <button type="button" class="suggestion">Send a parcel</button>
+            <button type="button" class="suggestion">Show my rides</button>
+          </div>
+        </section>
+        <ol class="thread" id="thread"></ol>
+      </main>
+
+      <footer class="composer-wrap">
+        <form class="composer" id="composer">
+          <label for="input" class="visually-hidden">Message</label>
+          <textarea id="input" rows="1" maxlength="4000" placeholder="Type a message"
+                    autocomplete="off" required></textarea>
+          <button id="send" class="btn-primary" type="submit">Send</button>
+          <button id="stop" class="btn-secondary" type="button" hidden>Stop</button>
+        </form>
+        <p class="hint">Enter to send · <code>POST /v1/sessions/{id}/messages</code> streams the answer ·
+          <code>GET /v1/sessions/{id}/stream</code> carries action progress</p>
+      </footer>
+    </section>
+
+    <aside class="eventlog" id="eventlog" hidden>
+      <div class="eventlog-head">
+        <strong>Event log</strong>
+        <button id="log-clear" class="btn-quiet" type="button">Clear</button>
+      </div>
+      <p class="hint">Every request and Server-Sent Event, newest last.</p>
+      <ol class="events" id="events"></ol>
+    </aside>
+  </div>
+
+  <template id="tpl-user">
+    <li class="msg msg-user"><div class="bubble"></div></li>
+  </template>
+  <template id="tpl-assistant">
+    <li class="msg msg-assistant">
+      <div class="tool-status" hidden></div>
+      <div class="answer"><span class="typing" aria-label="Writing">Writing<span class="dots"></span></span></div>
+      <div class="cards"></div>
+      <div class="meta"></div>
+    </li>
+  </template>
+  <template id="tpl-card">
+    <div class="card" data-status="pending">
+      <div class="card-head">
+        <strong class="card-title"></strong>
+        <span class="card-badge">Needs your OK</span>
+      </div>
+      <dl class="card-lines"></dl>
+      <p class="card-amount"></p>
+      <p class="card-expiry hint"></p>
+      <p class="card-progress" hidden></p>
+      <div class="card-actions">
+        <button class="btn-primary card-confirm" type="button">Confirm</button>
+        <button class="btn-secondary card-cancel" type="button">Cancel</button>
+      </div>
+    </div>
+  </template>
+
+  <script src="sandbox.js"></script>
+</body>
+</html>

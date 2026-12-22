@@ -11,6 +11,7 @@
 #   COMPOSE_PROFILES      models (production)         | sandbox (staging)
 #   NGINX_PORT            18200 (production)          | 18201 (staging)
 #   GATEWAY_ALIAS         cosmicforge-ai-nginx        | cosmicforge-ai-staging-nginx
+#   NGINX_SITE            cosmicforge-ai              | cosmicforge-ai-staging (adds /sandbox/)
 # then: docker compose up -d --build
 #
 # The CPU model is ./models/model.gguf in the production checkout (not in Git).
@@ -58,10 +59,11 @@ services:
       models:
         aliases: [cosmicforge-cpu-models]
 
-  # The sandbox test product's pretend backend (development only: staging).
+  # The sandbox test product's pretend backend (development only: staging). The API calls
+  # it at http://sandbox:8190; staging's nginx also shows its API at /sandbox/docs.
   sandbox:
     build: .
-    command: ["uvicorn", "cosmicforge_ai.products.sandbox.mock_backend:app", "--host", "0.0.0.0", "--port", "8190"]
+    command: ["uvicorn", "cosmicforge_ai.products.sandbox.mock_backend:app", "--host", "0.0.0.0", "--port", "8190", "--root-path", "/sandbox"]
     restart: unless-stopped
     mem_limit: 256m
     profiles: ["sandbox"]
@@ -72,7 +74,7 @@ services:
     ports:
       - "127.0.0.1:${NGINX_PORT:-18200}:80"
     volumes:
-      - ./deployments/nginx/cosmicforge-ai.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deployments/nginx/${NGINX_SITE:-cosmicforge-ai}.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - api
     networks:
