@@ -16,6 +16,8 @@ COPY --from=build /app /app
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY configs ./configs
+# Served at /demo in development only (staging); production never mounts it.
+COPY examples ./examples
 ENV PATH="/app/.venv/bin:$PATH"
 USER app
 EXPOSE 8000
