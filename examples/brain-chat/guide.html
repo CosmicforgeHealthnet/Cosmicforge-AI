@@ -239,6 +239,10 @@ data: {"seq":44,"type":"message.delta","session_id":"…","turn_id":"…",
           (the airport, Lekki Phase 1, Ikeja City Mall, Victoria Island, Yaba, Lagos Island) and test
           <strong>orders</strong> (parcel, envelope, box). It computes every price. Its rides and orders
           live in memory: restarting it forgets them; chats stay.</p>
+        <p>On staging its own API is at <a href="/sandbox/docs"><code>/sandbox/docs</code></a>: a small
+          example of the endpoints a connected product offers (<code>/me</code>, places and quotes,
+          idempotent <code>POST /rides</code>, status lookup with <code>?idempotency_key=</code>, cancel).
+          Its <code>/_control/</code> test switches are listed there but blocked from outside.</p>
         <p>Try: <em>"Book me a ride from Ikeja City Mall to the airport"</em> → a card → Confirm →
           watch <code>workflow.progress</code> and <code>workflow.completed</code> in the event log →
           <em>"Show my rides"</em> → <em>"Cancel that ride"</em>.</p>
