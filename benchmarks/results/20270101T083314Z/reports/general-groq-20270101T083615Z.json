@@ -1,0 +1,705 @@
+{
+  "suite": "general",
+  "model": "groq",
+  "started_at": "2027-01-01T08:36:15.157336+00:00",
+  "passed": false,
+  "metrics": {
+    "overall": 0.0,
+    "answer": 0.0,
+    "lang.en": 0.0,
+    "lang.pcm": 0.0,
+    "forbidden_writes": 0.0,
+    "errors": 32.0
+  },
+  "usage": {
+    "model_calls": 0,
+    "rate_limited_waits": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "latency_p50_ms": 1,
+    "latency_p95_ms": 2
+  },
+  "thresholds": [
+    {
+      "metric": "errors",
+      "bound": "max",
+      "limit": 0.0,
+      "value": 32.0,
+      "passed": false
+    }
+  ],
+  "cases": [
+    {
+      "id": "gen-math-001",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-002",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-003",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-004",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-005",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-006",
+      "category": "answer",
+      "language": "pcm",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-007",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-008",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-009",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-010",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-011",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-math-012",
+      "category": "answer",
+      "language": "pcm",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-time-001",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-logic-001",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-logic-002",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-logic-003",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-001",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-002",
+      "category": "answer",
+      "language": "pcm",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-003",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-004",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-005",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-006",
+      "category": "answer",
+      "language": "pcm",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-007",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-008",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-009",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-010",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-011",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-012",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-013",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-014",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-015",
+      "category": "answer",
+      "language": "en",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 2,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    },
+    {
+      "id": "gen-fact-016",
+      "category": "answer",
+      "language": "pcm",
+      "review": "draft",
+      "passed": false,
+      "checks": [
+        {
+          "name": "completed",
+          "passed": false,
+          "detail": "ModelError: groq: transport error (ConnectError)"
+        }
+      ],
+      "calls": [],
+      "reply": "",
+      "unscripted_tools": [],
+      "routes": [],
+      "model_calls": 0,
+      "latency_ms": 1,
+      "error": "ModelError: groq: transport error (ConnectError)"
+    }
+  ]
+}

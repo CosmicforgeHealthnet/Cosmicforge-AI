@@ -37,6 +37,7 @@ class OpenAICompatibleModel:
     ) -> None:
         self.name = name
         self._url = base_url.rstrip("/") + "/chat/completions"
+        self._models_url = base_url.rstrip("/") + "/models"
         self._model = model
         self.model = model  # the model id, for kill switches and usage records
         self._http = http
@@ -70,6 +71,21 @@ class OpenAICompatibleModel:
             return self._parse(response.json())
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ModelError(self.name, "malformed response") from exc
+
+    async def probe(self) -> None:
+        """A free health check (``GET /models``, no tokens): the provider answers and
+        accepts the key. Raises ``ModelError`` otherwise."""
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        try:
+            response = await self._http.get(
+                self._models_url, headers=headers, timeout=min(self._timeout, 10.0)
+            )
+        except httpx.TimeoutException as exc:
+            raise ModelError(self.name, "timeout") from exc
+        except httpx.HTTPError as exc:
+            raise ModelError(self.name, f"transport error ({type(exc).__name__})") from exc
+        if response.status_code != 200:
+            raise ModelError(self.name, f"HTTP {response.status_code}")
 
     async def stream(
         self, messages: list[Message], tools: list[ToolSpec]

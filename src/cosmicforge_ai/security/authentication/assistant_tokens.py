@@ -42,6 +42,7 @@ ISSUER = "cosmicforge-ai"
 AUDIENCE = "cosmicforge-assistant"
 ALGORITHM = "EdDSA"
 STORE_PREFIX = "auth:assistant"
+REVOKED_PREFIX = "auth:revoked-user"
 MIN_LIFETIME_SECONDS = 10
 
 # Anything with async ``set(key, value, ex=)``, ``get(key)`` and ``delete(key)``.
@@ -132,6 +133,13 @@ class AssistantTokens:
         record = json.loads(raw)
         if record["product"] != claims["product"] or record["account_id"] != claims["sub"]:
             raise AuthenticationError(AuthFailure.INVALID_TOKEN)
+        try:
+            revoked_at = await self._store.get(_user_key(claims["product"], claims["sub"]))
+        except Exception as exc:  # fail closed
+            logger.error("assistant token store unavailable: %s", type(exc).__name__)
+            raise AuthenticationError(AuthFailure.AUTH_UNAVAILABLE) from exc
+        if revoked_at is not None and int(claims["iat"]) <= int(revoked_at):
+            raise AuthenticationError(AuthFailure.INVALID_TOKEN)  # the user was signed out
         return ProductPrincipal(
             product=record["product"],
             account_id=record["account_id"],
@@ -150,6 +158,19 @@ class AssistantTokens:
         except Exception as exc:
             logger.error("assistant token store unavailable: %s", type(exc).__name__)
             raise AuthenticationError(AuthFailure.AUTH_UNAVAILABLE) from exc
+
+    async def revoke_user(self, product: str, account_id: str) -> None:
+        """Ends every assistant token of this user now (the product reported a sign-out
+        everywhere, a password change or a blocked account). Tokens issued from the next
+        second on work again: the product decides whether the user may sign in."""
+        now = int(self._clock())
+        try:
+            # Tokens live at most ``ttl`` seconds, so the marker can expire after that.
+            await self._store.set(_user_key(product, account_id), str(now), ex=self._ttl + 60)
+        except Exception as exc:
+            logger.error("assistant token store unavailable: %s", type(exc).__name__)
+            raise AuthenticationError(AuthFailure.AUTH_UNAVAILABLE) from exc
+        logger.info("assistant tokens revoked: product=%s account=%s", product, account_id)
 
     def _decode(self, token: str, *, verify_exp: bool) -> dict[str, Any]:
         try:
@@ -184,6 +205,10 @@ def looks_like_assistant_token(token: str) -> bool:
 
 def _key(jti: str) -> str:
     return f"{STORE_PREFIX}:{jti}"
+
+
+def _user_key(product: str, account_id: str) -> str:
+    return f"{REVOKED_PREFIX}:{product}:{account_id}"
 
 
 def _expiry(product_token: str) -> int | None:

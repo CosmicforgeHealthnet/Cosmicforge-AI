@@ -22,6 +22,7 @@ dependencies = [
     "dbos>=3.9",
     "pyotp>=2.9",
     "argon2-cffi>=23.1",
+    "anthropic>=1.0",
 ]
 
 [dependency-groups]

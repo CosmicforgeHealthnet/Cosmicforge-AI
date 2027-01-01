@@ -288,6 +288,32 @@ async def test_signing_out_ends_the_token_at_once() -> None:
     assert await refused(world.auth.principal(token, None)) == "invalid_token"
 
 
+async def test_an_identity_revocation_ends_every_token_of_that_user() -> None:
+    world = World()
+    world.now -= 5  # tokens must not be issued in the future (real time checks iat)
+    first = await world.token()
+    second = await world.token()
+
+    await world.auth.revoke_user("karryam", "c-42")
+
+    assert await refused(world.auth.principal(first, None)) == "invalid_token"
+    assert await refused(world.auth.principal(second, None)) == "invalid_token"
+    # The product still decides: a fresh exchange a second later works again.
+    world.now += 1
+    fresh = await world.token()
+    assert (await world.auth.principal(fresh, None)).account_id == "c-42"
+
+
+async def test_revoking_one_user_leaves_others_signed_in() -> None:
+    world = World()
+    token = await world.token()
+
+    await world.auth.revoke_user("karryam", "someone-else")
+    await world.auth.revoke_user("cfmeet", "c-42")  # same id, another product
+
+    assert (await world.auth.principal(token, None)).account_id == "c-42"
+
+
 async def test_pausing_a_product_stops_tokens_already_issued() -> None:
     world = World()
     token = await world.token()

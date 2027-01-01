@@ -1,5 +1,7 @@
 # Production application server. PostgreSQL runs on a dedicated host with a streaming
-# standby. A TLS reverse proxy (Nginx behind Cloudflare) is added with the deployment config.
+# standby (DATABASE_URL points at it), so the local postgres service is only started with
+# --profile local-db and nothing waits for it. A TLS reverse proxy (Nginx behind
+# Cloudflare) is added with the deployment config.
 services:
   postgres:
     profiles: ["local-db"]
@@ -7,6 +9,14 @@ services:
     restart: always
     environment:
       APP_ENV: production
+    depends_on: !override
+      valkey: { condition: service_healthy }
     deploy:
       resources:
         limits: { memory: 1g }
+  worker:
+    restart: always
+    environment:
+      APP_ENV: production
+    depends_on: !override
+      valkey: { condition: service_healthy }

@@ -1,12 +1,37 @@
-# One owning team per top-level package. Replace the placeholders with GitHub teams or users
-# once owners are named (development specification, section 26). Safety-critical paths need
-# the technical lead.
+# Code owners (development specification section 26; AGENTS.md code rule 10).
+# With branch protection's "Require review from Code Owners" on, a pull request that
+# touches a path below cannot merge without a review from its owner.
 #
-# /src/cosmicforge_ai/tools/confirmations/  TECH-LEAD
-# /src/cosmicforge_ai/tools/execution/      TECH-LEAD
-# /src/cosmicforge_ai/security/             TECH-LEAD
-# /src/cosmicforge_ai/policy/               TECH-LEAD
-# /src/cosmicforge_ai/core/intelligence/    AI-ENGINEERS
-# /src/cosmicforge_ai/models/               AI-ENGINEERS
-# /src/cosmicforge_ai/products/             PLATFORM-ENGINEERS
-# /docker-compose*.yml                      DEVOPS
+# The teams below must exist in the CosmicforgeHealthnet organisation with write access
+# (docs/security/repository-security.md). Until they do, GitHub marks these lines as
+# errors and does not require the review.
+
+# Everything: at least one engineer.
+*                                               @CosmicforgeHealthnet/ai-engineers
+
+# Safety-critical: technical-lead approval and the safety suites (AGENTS.md rule 10).
+/src/cosmicforge_ai/core/orchestration/         @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/infrastructure/orchestration/ @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/tools/confirmations/        @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/tools/execution/            @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/tools/idempotency/          @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/security/                   @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/policy/                     @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/identity/                   @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/administration/             @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/trading/                    @CosmicforgeHealthnet/tech-leads
+/src/cosmicforge_ai/shared/config/secrets.py    @CosmicforgeHealthnet/tech-leads
+/migrations/                                    @CosmicforgeHealthnet/tech-leads
+
+# Architecture and model decisions.
+/docs/adr/                                      @CosmicforgeHealthnet/tech-leads
+/configs/models/                                @CosmicforgeHealthnet/tech-leads
+/configs/products/                              @CosmicforgeHealthnet/tech-leads
+/contracts/                                     @CosmicforgeHealthnet/tech-leads
+/AGENTS.md                                      @CosmicforgeHealthnet/tech-leads
+
+# Delivery and infrastructure.
+/.github/                                       @CosmicforgeHealthnet/tech-leads
+/Dockerfile                                     @CosmicforgeHealthnet/tech-leads
+/docker-compose*.yml                            @CosmicforgeHealthnet/tech-leads
+/deployments/                                   @CosmicforgeHealthnet/tech-leads

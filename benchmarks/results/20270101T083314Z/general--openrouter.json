@@ -1,0 +1,24 @@
+{
+  "suite": "general",
+  "route": "openrouter",
+  "model": "openrouter",
+  "cases": 32,
+  "passed": false,
+  "failed_thresholds": [
+    "errors <= 0 (got 32)"
+  ],
+  "metrics": {
+    "overall": 0.0,
+    "answer": 0.0,
+    "lang.en": 0.0,
+    "lang.pcm": 0.0,
+    "forbidden_writes": 0.0,
+    "errors": 32.0
+  },
+  "p50_ms": 0,
+  "p95_ms": 0,
+  "tokens_per_case": 0,
+  "cost_per_case_usd": 0.0,
+  "priced": false,
+  "rate_limited": 0
+}

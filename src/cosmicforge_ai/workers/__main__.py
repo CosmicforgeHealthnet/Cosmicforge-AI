@@ -22,6 +22,8 @@ from cosmicforge_ai.database.session import create_session_factory
 from cosmicforge_ai.gateway.streaming import EventLog
 from cosmicforge_ai.infrastructure import orchestration
 from cosmicforge_ai.infrastructure.messaging import create_valkey
+from cosmicforge_ai.observability.alerts import Alerts
+from cosmicforge_ai.observability.health import workers as worker_health
 from cosmicforge_ai.observability.logging import configure_logging
 from cosmicforge_ai.products.catalog import build_tools
 from cosmicforge_ai.security import kill_switches
@@ -59,10 +61,24 @@ async def main() -> None:
         registry=registry,
         vault=DelegationVault(valkey, vault_key(signing_key(settings))),
         events=events,
+        alerts=Alerts(
+            db=db,
+            http=http,
+            webhook_url=(
+                settings.alert_webhook_url.get_secret_value()
+                if settings.alert_webhook_url
+                else None
+            ),
+            source=f"worker:{settings.worker_id}",
+        ),
     )
     retention = timedelta(hours=settings.stream_retention_hours)
     cleaner = asyncio.create_task(_clean_streams(events, retention))
     await orchestration.launch(settings, steps)
+    # Readiness: only once DBOS is up and this worker's workflows are recovered.
+    heartbeat = asyncio.create_task(
+        worker_health.heartbeat_loop(valkey, settings.worker_id, settings.workflow_version)
+    )
     logger.info(READY)
 
     stop = asyncio.Event()
@@ -75,6 +91,8 @@ async def main() -> None:
     try:
         await stop.wait()
     finally:
+        heartbeat.cancel()
+        await worker_health.stop(valkey, settings.worker_id)
         listener.cancel()
         cleaner.cancel()
         orchestration.shutdown()

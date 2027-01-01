@@ -35,6 +35,11 @@ class Message:
     content: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
     tool_call_id: str | None = None  # set on role="tool"
+    # Provider-specific content of an assistant reply, handed back unchanged on the next
+    # call of the same tool loop: ``(route name, data)``. Only the route that wrote it
+    # reads it (e.g. Anthropic's thinking blocks, which must be passed back in a tool
+    # loop); every other route ignores it. Never stored or logged.
+    replay: tuple[str, Any] | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

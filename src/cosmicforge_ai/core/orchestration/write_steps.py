@@ -15,6 +15,7 @@ from cosmicforge_ai.core.orchestration import store
 from cosmicforge_ai.core.orchestration.states import WorkflowState
 from cosmicforge_ai.core.orchestration.write_flow import CardDecision, Decision, Outcome
 from cosmicforge_ai.gateway.streaming import EventLog
+from cosmicforge_ai.observability.alerts import UNRESOLVED_EXECUTION, Alerts
 from cosmicforge_ai.security import kill_switches
 from cosmicforge_ai.security.authentication import ProductPrincipal
 from cosmicforge_ai.security.authentication.delegation import DelegationVault
@@ -38,6 +39,8 @@ class CardWriteSteps:
     vault: DelegationVault
     # Streams progress to the chat the card came from (``gateway/streaming``).
     events: EventLog | None = None
+    # Tells HQ about writes whose outcome could never be confirmed (``observability``).
+    alerts: Alerts | None = None
 
     # ─── waiting for the user ────────────────────────────────────────────────
 
@@ -146,6 +149,7 @@ class CardWriteSteps:
                     message="We couldn't confirm whether this went through. Please check "
                     "in the app before trying again.",
                 )
+                await self._alert_unresolved(card_id)
             code = await execution.error_code_of(self.db, card_id)
             await store.move(self.db, card_id, WorkflowState.FAILED, error_code=code)
         await self.vault.delete(card_id)
@@ -166,6 +170,25 @@ class CardWriteSteps:
             )
 
     # ─── helpers ─────────────────────────────────────────────────────────────
+
+    async def _alert_unresolved(self, card_id: str) -> None:
+        """A write that may or may not have happened needs a person: HQ checks it with
+        the product (spec 12.2: unknown outcomes are never silently dropped)."""
+        if self.alerts is None:
+            logger.error("write %s unresolved and no alert sink is configured", card_id)
+            return
+        try:
+            card = await confirmations.owner_of(self.db, card_id)
+            details = {
+                "product": card.product,
+                "tool": card.tool_name,
+                "code": OUTCOME_UNCONFIRMED,
+            }
+        except Exception:
+            details = {"code": OUTCOME_UNCONFIRMED}
+        await self.alerts.raise_alert(
+            UNRESOLVED_EXECUTION, target_type="execution", target_id=card_id, details=details
+        )
 
     async def _tell(self, card_id: str, event_type: str, data: dict[str, Any]) -> None:
         """Best effort: progress is a courtesy; the database already holds the truth."""

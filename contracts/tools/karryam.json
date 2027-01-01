@@ -1,0 +1,1990 @@
+{
+  "product": "karryam",
+  "manifest_version": 1,
+  "generated_by": "python -m cosmicforge_ai.products.framework.manifest --write",
+  "tools": [
+    {
+      "name": "karryam.hauling.book_truck",
+      "version": 1,
+      "kind": "write",
+      "description": "Book a truck. Prepares a confirmation card with the exact fare; the booking is made only when the user confirms it.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:hauling:book_truck"
+      ],
+      "confirmation_level": "L2",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 20000,
+      "moves_money": true,
+      "input_schema": {
+        "$defs": {
+          "Stop": {
+            "properties": {
+              "address": {
+                "examples": [
+                  "Ikeja City Mall, Lagos"
+                ],
+                "maxLength": 300,
+                "minLength": 3,
+                "title": "Address",
+                "type": "string"
+              },
+              "lat": {
+                "examples": [
+                  6.6136
+                ],
+                "maximum": 90,
+                "minimum": -90,
+                "title": "Lat",
+                "type": "number"
+              },
+              "lng": {
+                "examples": [
+                  3.3576
+                ],
+                "maximum": 180,
+                "minimum": -180,
+                "title": "Lng",
+                "type": "number"
+              }
+            },
+            "required": [
+              "address",
+              "lat",
+              "lng"
+            ],
+            "title": "Stop",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "pickup": {
+            "$ref": "#/$defs/Stop"
+          },
+          "dropoff": {
+            "$ref": "#/$defs/Stop"
+          },
+          "cargo_weight_kg": {
+            "examples": [
+              1200
+            ],
+            "exclusiveMinimum": 0,
+            "maximum": 60000,
+            "title": "Cargo Weight Kg",
+            "type": "integer"
+          },
+          "helper_count": {
+            "default": 0,
+            "examples": [
+              2
+            ],
+            "maximum": 10,
+            "minimum": 0,
+            "title": "Helper Count",
+            "type": "integer"
+          },
+          "preferred_truck_type": {
+            "default": "",
+            "examples": [
+              "flatbed"
+            ],
+            "maxLength": 40,
+            "title": "Preferred Truck Type",
+            "type": "string"
+          },
+          "cargo_description": {
+            "default": "",
+            "examples": [
+              "Sofa and two beds"
+            ],
+            "maxLength": 500,
+            "title": "Cargo Description",
+            "type": "string"
+          },
+          "receiver_name": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Receiver Name",
+            "type": "string"
+          },
+          "receiver_phone": {
+            "default": "",
+            "maxLength": 20,
+            "pattern": "^\\+?[0-9 ]*$",
+            "title": "Receiver Phone",
+            "type": "string"
+          },
+          "package_content": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Package Content",
+            "type": "string"
+          },
+          "package_size": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Package Size",
+            "type": "string"
+          },
+          "is_fragile": {
+            "default": false,
+            "title": "Is Fragile",
+            "type": "boolean"
+          },
+          "payment_method": {
+            "default": "wallet",
+            "description": "Card payment needs the app's checkout screen and is not available here.",
+            "enum": [
+              "wallet",
+              "cash"
+            ],
+            "title": "Payment Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pickup",
+          "dropoff",
+          "cargo_weight_kg"
+        ],
+        "title": "CreateBookingInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "pickup_address": {
+            "title": "Pickup Address",
+            "type": "string"
+          },
+          "dropoff_address": {
+            "title": "Dropoff Address",
+            "type": "string"
+          },
+          "preferred_truck_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Truck Type"
+          },
+          "cargo_weight_kg": {
+            "title": "Cargo Weight Kg",
+            "type": "integer"
+          },
+          "helper_count": {
+            "title": "Helper Count",
+            "type": "integer"
+          },
+          "fare": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Method"
+          },
+          "payment_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Status"
+          },
+          "driver_assigned": {
+            "title": "Driver Assigned",
+            "type": "boolean"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "picked_up_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Up At"
+          },
+          "delivered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "status_label",
+          "finished",
+          "pickup_address",
+          "dropoff_address",
+          "preferred_truck_type",
+          "cargo_weight_kg",
+          "helper_count",
+          "fare",
+          "payment_method",
+          "payment_status",
+          "driver_assigned",
+          "cancel_reason",
+          "scheduled_at",
+          "created_at",
+          "accepted_at",
+          "picked_up_at",
+          "delivered_at",
+          "completed_at",
+          "cancelled_at"
+        ],
+        "title": "Booking",
+        "type": "object"
+      },
+      "write": {
+        "idempotency_key": true,
+        "verify": false,
+        "status_lookup": false
+      }
+    },
+    {
+      "name": "karryam.hauling.cancel_booking",
+      "version": 1,
+      "kind": "write",
+      "description": "Cancel one of the customer's truck bookings, after the user confirms it.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:hauling:cancel_booking"
+      ],
+      "confirmation_level": "L2",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 20000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "booking_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Booking Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "examples": [
+              "Plans changed"
+            ],
+            "maxLength": 200,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id"
+        ],
+        "title": "CancelBookingInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "pickup_address": {
+            "title": "Pickup Address",
+            "type": "string"
+          },
+          "dropoff_address": {
+            "title": "Dropoff Address",
+            "type": "string"
+          },
+          "preferred_truck_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Truck Type"
+          },
+          "cargo_weight_kg": {
+            "title": "Cargo Weight Kg",
+            "type": "integer"
+          },
+          "helper_count": {
+            "title": "Helper Count",
+            "type": "integer"
+          },
+          "fare": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Method"
+          },
+          "payment_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Status"
+          },
+          "driver_assigned": {
+            "title": "Driver Assigned",
+            "type": "boolean"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "picked_up_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Up At"
+          },
+          "delivered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "status_label",
+          "finished",
+          "pickup_address",
+          "dropoff_address",
+          "preferred_truck_type",
+          "cargo_weight_kg",
+          "helper_count",
+          "fare",
+          "payment_method",
+          "payment_status",
+          "driver_assigned",
+          "cancel_reason",
+          "scheduled_at",
+          "created_at",
+          "accepted_at",
+          "picked_up_at",
+          "delivered_at",
+          "completed_at",
+          "cancelled_at"
+        ],
+        "title": "Booking",
+        "type": "object"
+      },
+      "write": {
+        "idempotency_key": true,
+        "verify": false,
+        "status_lookup": false
+      }
+    },
+    {
+      "name": "karryam.hauling.check_availability",
+      "version": 1,
+      "kind": "read",
+      "description": "Check whether any trucks are online right now.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:hauling:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "public_product",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "properties": {
+          "trucks_available": {
+            "title": "Trucks Available",
+            "type": "boolean"
+          },
+          "trucks_online": {
+            "title": "Trucks Online",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trucks_available",
+          "trucks_online"
+        ],
+        "title": "Availability",
+        "type": "object"
+      }
+    },
+    {
+      "name": "karryam.hauling.estimate_fare",
+      "version": 1,
+      "kind": "read",
+      "description": "Get the exact truck fare for a trip. Coordinates must come from a place lookup.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:hauling:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "public_product",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "pickup_lat": {
+            "maximum": 90,
+            "minimum": -90,
+            "title": "Pickup Lat",
+            "type": "number"
+          },
+          "pickup_lng": {
+            "maximum": 180,
+            "minimum": -180,
+            "title": "Pickup Lng",
+            "type": "number"
+          },
+          "dropoff_lat": {
+            "maximum": 90,
+            "minimum": -90,
+            "title": "Dropoff Lat",
+            "type": "number"
+          },
+          "dropoff_lng": {
+            "maximum": 180,
+            "minimum": -180,
+            "title": "Dropoff Lng",
+            "type": "number"
+          },
+          "cargo_weight_kg": {
+            "description": "Cargo weight in kilograms.",
+            "exclusiveMinimum": 0,
+            "maximum": 60000,
+            "title": "Cargo Weight Kg",
+            "type": "integer"
+          },
+          "helper_count": {
+            "default": 0,
+            "description": "Loaders needed.",
+            "maximum": 10,
+            "minimum": 0,
+            "title": "Helper Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pickup_lat",
+          "pickup_lng",
+          "dropoff_lat",
+          "dropoff_lng",
+          "cargo_weight_kg"
+        ],
+        "title": "EstimateFareInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "FareBreakdown": {
+            "properties": {
+              "base_fare": {
+                "$ref": "#/$defs/Money"
+              },
+              "distance_charge": {
+                "$ref": "#/$defs/Money"
+              },
+              "weight_surcharge": {
+                "$ref": "#/$defs/Money"
+              },
+              "helper_fee": {
+                "$ref": "#/$defs/Money"
+              }
+            },
+            "required": [
+              "base_fare",
+              "distance_charge",
+              "weight_surcharge",
+              "helper_fee"
+            ],
+            "title": "FareBreakdown",
+            "type": "object"
+          },
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "distance_km": {
+            "title": "Distance Km",
+            "type": "number"
+          },
+          "fare": {
+            "$ref": "#/$defs/Money"
+          },
+          "breakdown": {
+            "$ref": "#/$defs/FareBreakdown"
+          }
+        },
+        "required": [
+          "distance_km",
+          "fare",
+          "breakdown"
+        ],
+        "title": "FareEstimate",
+        "type": "object"
+      }
+    },
+    {
+      "name": "karryam.hauling.get_booking",
+      "version": 1,
+      "kind": "read",
+      "description": "Get the current status and details of one of the customer's truck bookings.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:hauling:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "booking_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Booking Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id"
+        ],
+        "title": "BookingIdInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "pickup_address": {
+            "title": "Pickup Address",
+            "type": "string"
+          },
+          "dropoff_address": {
+            "title": "Dropoff Address",
+            "type": "string"
+          },
+          "preferred_truck_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Truck Type"
+          },
+          "cargo_weight_kg": {
+            "title": "Cargo Weight Kg",
+            "type": "integer"
+          },
+          "helper_count": {
+            "title": "Helper Count",
+            "type": "integer"
+          },
+          "fare": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Method"
+          },
+          "payment_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Status"
+          },
+          "driver_assigned": {
+            "title": "Driver Assigned",
+            "type": "boolean"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "picked_up_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Up At"
+          },
+          "delivered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "status_label",
+          "finished",
+          "pickup_address",
+          "dropoff_address",
+          "preferred_truck_type",
+          "cargo_weight_kg",
+          "helper_count",
+          "fare",
+          "payment_method",
+          "payment_status",
+          "driver_assigned",
+          "cancel_reason",
+          "scheduled_at",
+          "created_at",
+          "accepted_at",
+          "picked_up_at",
+          "delivered_at",
+          "completed_at",
+          "cancelled_at"
+        ],
+        "title": "Booking",
+        "type": "object"
+      }
+    },
+    {
+      "name": "karryam.hauling.get_driver_location",
+      "version": 1,
+      "kind": "read",
+      "description": "Get the live location of the driver assigned to a booking.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:hauling:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "booking_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Booking Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id"
+        ],
+        "title": "BookingIdInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "properties": {
+          "booking_id": {
+            "title": "Booking Id",
+            "type": "string"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lng"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "booking_id",
+          "available",
+          "lat",
+          "lng",
+          "updated_at"
+        ],
+        "title": "DriverLocation",
+        "type": "object"
+      }
+    },
+    {
+      "name": "karryam.hauling.list_bookings",
+      "version": 1,
+      "kind": "read",
+      "description": "List the customer's most recent truck bookings, newest first.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:hauling:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "limit": {
+            "default": 5,
+            "description": "How many recent bookings to return.",
+            "maximum": 20,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "ListBookingsInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Booking": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "status": {
+                "title": "Status",
+                "type": "string"
+              },
+              "status_label": {
+                "title": "Status Label",
+                "type": "string"
+              },
+              "finished": {
+                "title": "Finished",
+                "type": "boolean"
+              },
+              "pickup_address": {
+                "title": "Pickup Address",
+                "type": "string"
+              },
+              "dropoff_address": {
+                "title": "Dropoff Address",
+                "type": "string"
+              },
+              "preferred_truck_type": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Preferred Truck Type"
+              },
+              "cargo_weight_kg": {
+                "title": "Cargo Weight Kg",
+                "type": "integer"
+              },
+              "helper_count": {
+                "title": "Helper Count",
+                "type": "integer"
+              },
+              "fare": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "payment_method": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payment Method"
+              },
+              "payment_status": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payment Status"
+              },
+              "driver_assigned": {
+                "title": "Driver Assigned",
+                "type": "boolean"
+              },
+              "cancel_reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cancel Reason"
+              },
+              "scheduled_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Scheduled At"
+              },
+              "created_at": {
+                "format": "date-time",
+                "title": "Created At",
+                "type": "string"
+              },
+              "accepted_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Accepted At"
+              },
+              "picked_up_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Picked Up At"
+              },
+              "delivered_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Delivered At"
+              },
+              "completed_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Completed At"
+              },
+              "cancelled_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cancelled At"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "status_label",
+              "finished",
+              "pickup_address",
+              "dropoff_address",
+              "preferred_truck_type",
+              "cargo_weight_kg",
+              "helper_count",
+              "fare",
+              "payment_method",
+              "payment_status",
+              "driver_assigned",
+              "cancel_reason",
+              "scheduled_at",
+              "created_at",
+              "accepted_at",
+              "picked_up_at",
+              "delivered_at",
+              "completed_at",
+              "cancelled_at"
+            ],
+            "title": "Booking",
+            "type": "object"
+          },
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "bookings": {
+            "items": {
+              "$ref": "#/$defs/Booking"
+            },
+            "title": "Bookings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bookings"
+        ],
+        "title": "BookingList",
+        "type": "object"
+      }
+    },
+    {
+      "name": "karryam.places.resolve",
+      "version": 1,
+      "kind": "read",
+      "description": "Get the exact address and coordinates of the place the user picked.",
+      "status": "dependency_blocked",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:places:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "public",
+      "timeout_ms": 8000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "place_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Place Id",
+            "type": "string"
+          },
+          "session_token": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session Token"
+          }
+        },
+        "required": [
+          "place_id"
+        ],
+        "title": "ResolvePlaceInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "properties": {
+          "place_id": {
+            "title": "Place Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lng": {
+            "title": "Lng",
+            "type": "number"
+          }
+        },
+        "required": [
+          "place_id",
+          "name",
+          "address",
+          "lat",
+          "lng"
+        ],
+        "title": "Place",
+        "type": "object"
+      }
+    },
+    {
+      "name": "karryam.places.search",
+      "version": 1,
+      "kind": "read",
+      "description": "Find places in Nigeria matching what the user typed. Show the user the options.",
+      "status": "dependency_blocked",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:places:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "public",
+      "timeout_ms": 8000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "query": {
+            "examples": [
+              "Ikeja City Mall"
+            ],
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Query",
+            "type": "string"
+          },
+          "near_lat": {
+            "anyOf": [
+              {
+                "maximum": 90,
+                "minimum": -90,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Bias results near here.",
+            "title": "Near Lat"
+          },
+          "near_lng": {
+            "anyOf": [
+              {
+                "maximum": 180,
+                "minimum": -180,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Near Lng"
+          },
+          "session_token": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Same value for a search and its resolve.",
+            "title": "Session Token"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchPlacesInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "PlaceSuggestion": {
+            "properties": {
+              "place_id": {
+                "title": "Place Id",
+                "type": "string"
+              },
+              "description": {
+                "title": "Description",
+                "type": "string"
+              }
+            },
+            "required": [
+              "place_id",
+              "description"
+            ],
+            "title": "PlaceSuggestion",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "suggestions": {
+            "items": {
+              "$ref": "#/$defs/PlaceSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions"
+        ],
+        "title": "PlaceSuggestions",
+        "type": "object"
+      }
+    },
+    {
+      "name": "karryam.support.list_complaints",
+      "version": 1,
+      "kind": "read",
+      "description": "List the customer's support complaints and their status.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:support:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "limit": {
+            "default": 5,
+            "maximum": 20,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "ListComplaintsInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Complaint": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "subject": {
+                "title": "Subject",
+                "type": "string"
+              },
+              "category": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Category"
+              },
+              "service_type": {
+                "title": "Service Type",
+                "type": "string"
+              },
+              "booking_reference": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Booking Reference"
+              },
+              "status": {
+                "title": "Status",
+                "type": "string"
+              },
+              "status_label": {
+                "title": "Status Label",
+                "type": "string"
+              },
+              "resolution_note": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Resolution Note"
+              },
+              "unread_messages": {
+                "title": "Unread Messages",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "title": "Created At",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "subject",
+              "category",
+              "service_type",
+              "booking_reference",
+              "status",
+              "status_label",
+              "resolution_note",
+              "unread_messages",
+              "created_at"
+            ],
+            "title": "Complaint",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "complaints": {
+            "items": {
+              "$ref": "#/$defs/Complaint"
+            },
+            "title": "Complaints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "complaints"
+        ],
+        "title": "ComplaintList",
+        "type": "object"
+      }
+    },
+    {
+      "name": "karryam.support.report_problem",
+      "version": 1,
+      "kind": "write",
+      "description": "File a support complaint after the user confirms it. Not for emergencies: point the user to the SOS button in the app instead.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:support:write"
+      ],
+      "confirmation_level": "L2",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 20000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "category": {
+            "enum": [
+              "incorrect_delivery",
+              "delayed_arrival",
+              "payment",
+              "damaged_goods",
+              "provider_misconduct",
+              "fraud",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "subject": {
+            "examples": [
+              "Driver arrived 2 hours late"
+            ],
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Subject",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Description",
+            "type": "string"
+          },
+          "booking_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Booking Id"
+          },
+          "service_type": {
+            "default": "hauling",
+            "enum": [
+              "hauling",
+              "wallet",
+              "platform"
+            ],
+            "title": "Service Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "subject",
+          "description"
+        ],
+        "title": "ReportProblemInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "service_type": {
+            "title": "Service Type",
+            "type": "string"
+          },
+          "booking_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Reference"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "resolution_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Note"
+          },
+          "unread_messages": {
+            "title": "Unread Messages",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "category",
+          "service_type",
+          "booking_reference",
+          "status",
+          "status_label",
+          "resolution_note",
+          "unread_messages",
+          "created_at"
+        ],
+        "title": "Complaint",
+        "type": "object"
+      },
+      "write": {
+        "idempotency_key": true,
+        "verify": false,
+        "status_lookup": false
+      }
+    },
+    {
+      "name": "karryam.wallet.get_balance",
+      "version": 1,
+      "kind": "read",
+      "description": "Get the customer's Karryam wallet balance.",
+      "status": "active",
+      "roles": [
+        "customer"
+      ],
+      "scopes": [
+        "karryam:wallet:read"
+      ],
+      "confirmation_level": "L0",
+      "data_class_out": "financial",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "available": {
+            "$ref": "#/$defs/Money"
+          },
+          "held_for_trips": {
+            "$ref": "#/$defs/Money"
+          }
+        },
+        "required": [
+          "available",
+          "held_for_trips"
+        ],
+        "title": "WalletBalance",
+        "type": "object"
+      }
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+name: model-benchmark
+
+# Scheduled evaluation and model benchmarking (spec 14.1, PDR C22). Every candidate route
+# runs the same frozen suites through the production tool loop, and the results are kept
+# as build artifacts for a year: the evidence a certification change cites.
+#
+# Weekly, or by hand with a chosen set of routes. Provider keys come from the "evaluation"
+# environment (secrets named as in .env.example: GROQ_API_KEY, OPENROUTER_API_KEY,
+# OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, TOGETHER_API_KEY, FIREWORKS_API_KEY).
+# A route whose key is missing is reported as not configured, never faked.
+#
+# Evaluation cases are synthetic; no user data is sent to any provider.
+on:
+  schedule:
+    - cron: "0 2 * * 1"    # Mondays 02:00 UTC
+  workflow_dispatch:
+    inputs:
+      routes:
+        description: "Comma-separated routes (empty = every configured hosted route)"
+        required: false
+        default: ""
+      tasks:
+        description: "Tasks (assistant, brain, or all)"
+        required: false
+        default: "all"
+
+permissions:
+  contents: read
+
+jobs:
+  suites-valid:
+    # The evaluation data itself: every case parses, refers to real tools and the suite
+    # mix meets its targets. Cheap, no provider needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - run: uv run python -m cosmicforge_ai.learning.evaluation validate --suite all
+
+  benchmark:
+    needs: suites-valid
+    runs-on: ubuntu-latest
+    environment: evaluation
+    timeout-minutes: 120
+    env:
+      APP_ENV: ci
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      TOGETHER_API_KEY: ${{ secrets.TOGETHER_API_KEY }}
+      FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Routes to benchmark
+        id: routes
+        run: |
+          routes="${{ github.event.inputs.routes }}"
+          if [ -z "$routes" ]; then
+            routes=$(uv run python -m cosmicforge_ai.models.router --configured --hosted)
+          fi
+          echo "routes=$routes" >> "$GITHUB_OUTPUT"
+          echo "Benchmarking: $routes"
+      - name: Benchmark
+        if: steps.routes.outputs.routes != ''
+        run: >-
+          uv run python -m cosmicforge_ai.models.benchmark run
+          --routes "${{ steps.routes.outputs.routes }}"
+          --tasks "${{ github.event.inputs.tasks || 'all' }}"
+          --no-store
+      - name: Keep the results (evidence for certification)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-${{ github.run_id }}
+          path: var/benchmarks/
+          retention-days: 365
+          if-no-files-found: warn

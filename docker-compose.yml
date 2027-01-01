@@ -46,6 +46,13 @@ services:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
     restart: unless-stopped
+    # Healthy once DBOS is up and this worker's heartbeat is fresh (GET /health/workers).
+    healthcheck:
+      test: ["CMD", "python", "-m", "cosmicforge_ai.workers.health"]
+      interval: 15s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
 
   cpu-models:
     # A small open model on the CPU (for example Qwen3-4B as GGUF in ./models/model.gguf):

@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from cosmicforge_ai.shared.config import secrets
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -33,6 +35,28 @@ class Settings(BaseSettings):
     # Third route: OpenRouter. Pick a model that supports tool calling.
     openrouter_api_key: SecretStr | None = None
     openrouter_model: str | None = None
+    # Commercial providers (spec 14.2). A route is used once its key and model are set.
+    openai_api_key: SecretStr | None = None
+    openai_model: str | None = None
+    anthropic_api_key: SecretStr | None = None
+    anthropic_model: str = "claude-opus-5-5"
+    # low | medium | high | xhigh | max; empty = the model's default.
+    anthropic_effort: str | None = None
+    anthropic_max_tokens: int = 16_000
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str | None = None
+    # Hosted open-weight inference providers (independent of Groq).
+    together_api_key: SecretStr | None = None
+    together_model: str | None = None
+    fireworks_api_key: SecretStr | None = None
+    fireworks_model: str | None = None
+
+    # Model route health (models/failover/health.py): a route is opened (skipped) after
+    # this many failures in a row, rests this long, then one trial call may close it.
+    circuit_failure_threshold: int = 3
+    circuit_open_seconds: float = 30.0
+    # Background probe of every route (free /models calls, no tokens); 0 = off.
+    provider_health_interval_seconds: float = 60.0
 
     # Public brain (/v1/brain): anyone may prompt it without signing in.
     # Route order for its answers: our own model first, then the hosted fallbacks.
@@ -115,6 +139,16 @@ class Settings(BaseSettings):
     # Base URL of the sandbox test product's mock backend (development only).
     sandbox_backend_url: str = "http://127.0.0.1:8190"
 
+    # AI tracing (observability/tracing.py): Langfuse Cloud or self-hosted. Identifiers and
+    # numbers only, never message text. Unset = off.
+    langfuse_host: str | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+
+    # Alerts for HQ (observability/alerts.py): always an audit event; also a JSON POST here
+    # when set (a chat channel or on-call tool). Carries identifiers only.
+    alert_webhook_url: SecretStr | None = None
+
     # Confirmation cards and spending limits (amounts in kobo).
     confirmation_ttl_seconds: int = 300
     assistant_action_limit_minor: int = 2_000_000  # ₦20,000 per action without reauthentication
@@ -144,4 +178,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """The process settings. Secrets are fetched from Infisical first when it is
+    configured (``shared/config/secrets.py``)."""
+    secrets.load_into_environ()
     return Settings()

@@ -1,8 +1,9 @@
 """Failover across model routes: the first route that answers wins.
 
-A route that fails is skipped for a short cool-down so a provider outage does not
-add its timeout to every request. If every route is cooling down they are all tried
-anyway: a degraded answer beats none.
+Each route has a circuit breaker (``health.RouteHealth``): after enough failures in a
+row it rests at the back of the order, so a provider outage does not add its timeout to
+every request; a trial call or a passing background probe brings it back. If every route
+is resting they are all tried anyway: a degraded answer beats none.
 
 Routes switched off (kill switches) are never tried. Nor are routes the model policy
 refuses for this call: a model not allowed this data class, not certified for the task
@@ -17,6 +18,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 
+from cosmicforge_ai.models.failover.health import RouteHealth
 from cosmicforge_ai.models.gateway import (
     AllRoutesFailed,
     ChatModel,
@@ -51,14 +53,15 @@ class FailoverModel:
         *,
         cooldown_seconds: float = 30.0,
         clock: Callable[[], float] = time.monotonic,
+        health: RouteHealth | None = None,
     ) -> None:
+        """Without ``health``: one failure rests a route for ``cooldown_seconds``."""
         self.routes = list(routes)
-        self._cooldown = cooldown_seconds
-        self._clock = clock
-        self._down_until: dict[str, float] = {}
+        self.health = health or RouteHealth(
+            failure_threshold=1, open_seconds=cooldown_seconds, clock=clock
+        )
 
     async def _order(self) -> list[ChatModel]:
-        now = self._clock()
         switches = kill_switches.board()
         allowed = [
             r for r in self.routes if not switches.route_off(r.name, getattr(r, "model", None))
@@ -70,7 +73,7 @@ class FailoverModel:
         allowed = policy.admit(allowed, usage.current())
         if self.routes and not allowed:
             logger.error("no model route is allowed for this request")
-        healthy = [r for r in allowed if self._down_until.get(r.name, 0.0) <= now]
+        healthy = [r for r in allowed if self.health.usable(r.name)]
         return healthy + [r for r in allowed if r not in healthy]
 
     async def stream(
@@ -89,6 +92,7 @@ class FailoverModel:
         rejected: Completion | None = None
         for route in await self._order():
             convo = messages
+            continued = bool(sent)  # this route finishes another route's reply
             if sent:
                 convo = [
                     *messages,
@@ -106,12 +110,15 @@ class FailoverModel:
                             role="assistant",
                             content=sent or None,
                             tool_calls=chunk.message.tool_calls,
+                            # A reply stitched from two routes has no single provider's
+                            # content to hand back.
+                            replay=None if continued else chunk.message.replay,
                         ),
                         route=chunk.route,
                         model=chunk.model,
                         usage=chunk.usage,
                     )
-                    self._down_until.pop(route.name, None)
+                    self.health.record_success(route.name)
                     problem = output_problem(whole, tools)
                     if problem is not None:
                         rejected = whole
@@ -125,7 +132,7 @@ class FailoverModel:
                     return
             except ModelError as exc:
                 errors.append(exc)
-                self._down_until[route.name] = self._clock() + self._cooldown
+                self.health.record_failure(route.name, exc.reason)
                 logger.warning(
                     "model route failed while streaming: route=%s reason=%s sent_chars=%d",
                     route.name,
@@ -152,10 +159,10 @@ class FailoverModel:
                 completion = await route.complete(messages, tools)
             except ModelError as exc:
                 errors.append(exc)
-                self._down_until[route.name] = self._clock() + self._cooldown
+                self.health.record_failure(route.name, exc.reason)
                 logger.warning("model route failed: route=%s reason=%s", route.name, exc.reason)
                 continue
-            self._down_until.pop(route.name, None)
+            self.health.record_success(route.name)
             problem = output_problem(completion, tools)
             if problem is not None:
                 rejected = completion

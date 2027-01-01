@@ -32,6 +32,7 @@ from cosmicforge_ai.gateway.api.routers import (
     brain,
     confirmations,
     health,
+    product_events,
     sessions,
     status,
     usage,
@@ -43,11 +44,14 @@ from cosmicforge_ai.infrastructure.messaging import create_valkey
 from cosmicforge_ai.infrastructure.orchestration import DbosOrchestrator
 from cosmicforge_ai.models import router as model_router
 from cosmicforge_ai.models import usage as metering
+from cosmicforge_ai.models.failover.health import probe_loop
 from cosmicforge_ai.models.gateway import ChatModel, EmbeddingModel
 from cosmicforge_ai.models.registry import policy as model_policy
 from cosmicforge_ai.models.registry import registry as model_registry
 from cosmicforge_ai.models.usage import store as usage_store
+from cosmicforge_ai.observability.alerts import Alerts
 from cosmicforge_ai.observability.logging import configure_logging
+from cosmicforge_ai.observability.tracing import LangfuseTracer, Tee
 from cosmicforge_ai.products.catalog import build_authenticators, build_tools
 from cosmicforge_ai.security import auditing, kill_switches
 from cosmicforge_ai.security.abuse import RateLimiter, Window
@@ -68,7 +72,17 @@ from cosmicforge_ai.tools.confirmations import ConfirmationCard, ConfirmationPol
 from cosmicforge_ai.tools.registry import WriteTool
 
 Db = async_sessionmaker[AsyncSession]
-ROUTERS = (health, status, auth, brain, sessions, confirmations, usage, admin)
+ROUTERS = (
+    health,
+    status,
+    auth,
+    brain,
+    sessions,
+    confirmations,
+    usage,
+    product_events,
+    admin,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -92,13 +106,26 @@ def create_app(
     authenticators = build_authenticators(settings, karryam_services)
     token_key = signing_key(settings)
     injected = model is not None
+    # One breaker per route for the whole process: an outage seen by chats also moves the
+    # brain off that provider (models/failover/health.py).
+    route_health = model_router.health_for(settings)
     routed = (
-        None if injected else model_router.build_model(settings, http, settings.chat_route_order)
+        None
+        if injected
+        else model_router.build_model(
+            settings, http, settings.chat_route_order, health=route_health
+        )
     )
     model = model if injected else routed
-    brain_model = (
-        model if injected else model_router.build_model(settings, http, settings.brain_route_order)
+    brain_routed = (
+        None
+        if injected
+        else model_router.build_model(
+            settings, http, settings.brain_route_order, health=route_health
+        )
     )
+    brain_model = model if injected else brain_routed
+    probed = {r.name: r for m in (routed, brain_routed) if m is not None for r in m.routes}
     embedder = embedder or model_router.build_embedder(settings, http)
     confirmation_policy = ConfirmationPolicy(
         ttl=timedelta(seconds=settings.confirmation_ttl_seconds),
@@ -116,10 +143,20 @@ def create_app(
             missing = model_router.missing_fallbacks(routed)
             if missing:
                 logger.warning(
-                    "model routes: %d configured, %d more needed (primary + 2 fallbacks)",
+                    "model routes: %d independent providers, %d more needed "
+                    "(primary + 2 fallbacks on different providers)",
                     model_router.REQUIRED_ROUTES - missing,
                     missing,
                 )
+        prober = (
+            asyncio.create_task(
+                probe_loop(
+                    list(probed.values()), route_health, settings.provider_health_interval_seconds
+                )
+            )
+            if probed and settings.provider_health_interval_seconds > 0
+            else None
+        )
         app.state.engine = create_engine(settings)
         app.state.session_factory = create_session_factory(app.state.engine)
         app.state.valkey = create_valkey(settings)
@@ -136,7 +173,24 @@ def create_app(
         # Usage metering and the model policy (registry, certification, budgets).
         recorder = usage_store.UsageRecorder(app.state.session_factory)
         recorder.start()
-        metering.install(recorder)
+        tracer = (
+            LangfuseTracer(
+                host=settings.langfuse_host,
+                public_key=settings.langfuse_public_key,
+                secret_key=settings.langfuse_secret_key.get_secret_value(),
+                http=http,
+                environment=settings.app_env,
+            )
+            if settings.langfuse_host
+            and settings.langfuse_public_key
+            and settings.langfuse_secret_key
+            else None
+        )
+        if tracer is not None:
+            tracer.start()
+            metering.install(Tee(recorder, tracer))
+        else:
+            metering.install(recorder)
         model_policy.install(
             model_policy.ModelPolicy(
                 model_registry(),
@@ -204,7 +258,23 @@ def create_app(
 
         # Durable writes: every confirmation card gets a workflow (core/orchestration).
         vault = DelegationVault(app.state.valkey, vault_key(token_key))
-        steps = CardWriteSteps(db=db, registry=registry, vault=vault, events=app.state.event_log)
+        app.state.alerts = Alerts(
+            db=db,
+            http=http,
+            webhook_url=(
+                settings.alert_webhook_url.get_secret_value()
+                if settings.alert_webhook_url
+                else None
+            ),
+            source="api",
+        )
+        steps = CardWriteSteps(
+            db=db,
+            registry=registry,
+            vault=vault,
+            events=app.state.event_log,
+            alerts=app.state.alerts,
+        )
         orchestrator: Orchestrator = (
             InlineOrchestrator(steps, vault)
             if settings.orchestrator == "inline"
@@ -263,6 +333,8 @@ def create_app(
         try:
             yield
         finally:
+            if prober is not None:
+                prober.cancel()
             listener.cancel()
             with suppress(asyncio.CancelledError):
                 await listener
@@ -271,6 +343,8 @@ def create_app(
                 task.cancel()
             await asyncio.gather(*app.state.turn_tasks, return_exceptions=True)
             await recorder.stop()
+            if tracer is not None:
+                await tracer.stop()
             metering.uninstall()
             model_policy.uninstall()
             await orchestrator.close()
@@ -306,6 +380,8 @@ def create_app(
     ]
     app.state.brain = None
     app.state.brain_limiter = None
+    app.state.route_health = route_health
+    app.state.model_routes = sorted(probed)
 
     app.add_middleware(RequestIdMiddleware)
     # Development only: the public assistant test page (examples/brain-chat) at /demo.

@@ -56,6 +56,8 @@ ACTIONS: dict[str, Action] = {
         Action("audit.read", Risk.R1, Role.VIEWER, "Read the audit log"),
         Action("approval.view", Risk.R0, Role.VIEWER, "See approval requests"),
         Action("usage.view", Risk.R0, Role.VIEWER, "See model usage and cost"),
+        Action("models.view", Risk.R0, Role.VIEWER, "See model route health"),
+        Action("execution.view", Risk.R0, Role.OPERATOR, "See writes that need checking"),
         Action("kill_switch.on", Risk.R2, Role.OPERATOR, "Turn a kill switch on (stop)"),
         Action("kill_switch.off", Risk.R3, Role.OPERATOR, "Turn a kill switch off (resume)"),
         Action("staff.view", Risk.R0, Role.SECURITY_ADMIN, "See staff accounts"),

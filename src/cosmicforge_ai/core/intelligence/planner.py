@@ -4,11 +4,14 @@
 - Write tools never run here. They only prepare a confirmation card
   (``tools/confirmations``); the action happens when the user confirms the card.
 - The loop stops after ``max_model_calls`` model calls (configs/agents budget).
+- A reply that asks the user to confirm in words while no card exists gets one
+  correction: confirmation only ever happens on a card (``asks_for_confirmation``).
 """
 
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -44,6 +47,47 @@ logger = logging.getLogger(__name__)
 
 # Large tool results are cut so one call can't fill the model's context.
 MAX_TOOL_RESULT_CHARS = 8_000
+
+# A reply asking for a spoken "yes" (English and Nigerian Pidgin). Used only when a write
+# tool was offered and no card exists this turn; a false match costs one extra model call.
+_W = r"\b"
+_CONFIRM_ASK = re.compile(
+    _W
+    + r"(shall|should|can|may) i (go ahead|proceed|book|place|order|cancel|submit)"
+    + _W
+    + r"|"
+    + _W
+    + r"(do|would) you (want|like) me to (go ahead|proceed|book|place|order|cancel)"
+    + _W
+    + r"|"
+    + _W
+    + r"(please )?(confirm|reply (with )?yes|say yes|type yes)"
+    + _W
+    + r"[^.?!]*"
+    + _W
+    + r"(and|so) i('ll| will)? (book|place|order|cancel|proceed|go ahead)"
+    + _W
+    + r"|"
+    + _W
+    + r"(please )?confirm (that |if )?(you want|i should|to proceed|"
+    + r"the (booking|order|ride))"
+    + _W
+    + r"|"
+    + _W
+    + r"make i (book|cancel|place|go ahead)"
+    + _W,
+    re.IGNORECASE,
+)
+CONFIRM_CORRECTION = (
+    "You asked the user to confirm in words, but nothing can happen without a "
+    "confirmation card, and the card is where the user confirms. If you already have "
+    "everything the action needs, call the tool now. If something is missing, ask only "
+    "for that, and do not ask the user to confirm."
+)
+
+
+def asks_for_confirmation(text: str | None) -> bool:
+    return bool(text and _CONFIRM_ASK.search(text))
 
 
 class CardFactory(Protocol):
@@ -126,6 +170,8 @@ async def respond(
     records: list[ToolCallRecord] = []
     cards: list[ConfirmationCard] = []
     route: str | None = None
+    offers_writes = any(isinstance(t, WriteTool) for t in tools.values())
+    corrected = False
 
     for _ in range(assistant.max_model_calls):
         completion: Completion | None = None
@@ -141,6 +187,17 @@ async def respond(
         conversation.append(reply)
         added.append(reply)
         if not reply.tool_calls:
+            if (
+                offers_writes
+                and not cards
+                and not corrected
+                and asks_for_confirmation(reply.content)
+            ):
+                # Once per turn, and never shown to or stored for the user.
+                corrected = True
+                logger.info("assistant asked for a spoken confirmation; corrected")
+                conversation.append(Message(role="system", content=CONFIRM_CORRECTION))
+                continue
             return Turn(
                 final_reply(reply.content, cards),
                 records,

@@ -1,0 +1,46 @@
+name: security-scanning
+
+# Dependency vulnerabilities (pip-audit against the locked dependencies) and a Trivy scan
+# of the repository (dependencies, Dockerfile and Compose misconfiguration, secrets).
+# Runs on every pull request, on main and staging, and daily so new advisories against
+# unchanged dependencies are still found.
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Export the locked dependencies
+        run: uv export --locked --all-groups --no-hashes --no-emit-project -o requirements-audit.txt
+      - name: pip-audit (fails on any known vulnerability)
+        run: uvx pip-audit --strict --progress-spinner off -r requirements-audit.txt
+
+  repository:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Trivy (vulnerabilities, misconfiguration, secrets)
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scanners: vuln,misconfig,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table

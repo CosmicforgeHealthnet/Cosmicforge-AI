@@ -8,12 +8,12 @@ functions are the steps of the durable write workflow (``core/orchestration``).
 """
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cosmicforge_ai.core import verification
@@ -330,3 +330,44 @@ def _apply(
         row.error_message = error.message[:500]
     if status in (ExecutionStatus.SUCCEEDED, ExecutionStatus.FAILED):
         row.finished_at = datetime.now(UTC)
+
+
+async def unresolved(
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    closed_code: str,
+    since: datetime,
+    stuck_after: timedelta,
+    limit: int = 200,
+) -> list[ExecutionRow]:
+    """Writes that need a person: closed with ``closed_code`` (the outcome was never
+    confirmed) since ``since``, or still ``unknown`` (reconciling) for longer than
+    ``stuck_after``. Newest first."""
+    stuck_before = datetime.now(UTC) - stuck_after
+    query = (
+        select(ExecutionRow)
+        .where(
+            or_(
+                (ExecutionRow.status == ExecutionStatus.FAILED.value)
+                & (ExecutionRow.error_code == closed_code)
+                & (ExecutionRow.finished_at >= since),
+                (ExecutionRow.status == ExecutionStatus.UNKNOWN.value)
+                & (ExecutionRow.started_at <= stuck_before),
+            )
+        )
+        .order_by(ExecutionRow.started_at.desc())
+        .limit(limit)
+    )
+    async with sessions() as session:
+        return list((await session.scalars(query)).all())
+
+
+async def find(
+    sessions: async_sessionmaker[AsyncSession], product: str, account_id: str, key: str
+) -> ExecutionRow | None:
+    """The write sent with idempotency key ``key`` for this product user, if any."""
+    async with sessions() as session:
+        row = await session.get(ExecutionRow, key)
+    if row is None or (row.product, row.account_id) != (product, account_id):
+        return None
+    return row

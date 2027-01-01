@@ -1,0 +1,94 @@
+name: deploy-staging
+
+# Deploys the staging branch to the staging stack on the VPS, only after ci passed on the
+# same commit (docker-compose.vps.yml: the staging checkout is its own Compose project).
+#
+# Repository → Settings → Environments → "staging" must hold these secrets:
+#   STAGING_SSH_HOST, STAGING_SSH_USER, STAGING_SSH_KEY (private key), STAGING_SSH_PORT
+#   STAGING_PATH        the staging checkout on the VPS, e.g. /srv/cosmicforge-ai-staging
+#   STAGING_BASE_URL    how the runner reaches staging, e.g. https://staging-ai.example.com
+# Secrets used by the application itself come from Infisical at runtime, never from here.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        env:
+          SHA: ${{ env.SHA }}
+        with:
+          host: ${{ secrets.STAGING_SSH_HOST }}
+          username: ${{ secrets.STAGING_SSH_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          port: ${{ secrets.STAGING_SSH_PORT || 22 }}
+          envs: SHA
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+            cd "${{ secrets.STAGING_PATH }}"
+            git fetch --quiet origin staging
+            # Deploy exactly the commit ci passed on.
+            git checkout --quiet --detach "$SHA"
+            docker compose build --quiet api
+            # The configuration is checked before anything is replaced.
+            docker compose run --rm --no-deps api python -m cosmicforge_ai.observability.config_check
+            docker compose up -d postgres valkey
+            docker compose run --rm api alembic upgrade head
+            # Worker first: it must be up before the API hands it new writes.
+            docker compose up -d --build --remove-orphans
+            docker image prune -f >/dev/null
+            echo "deployed $SHA"
+
+      - name: Wait until staging is ready (API, database, Valkey, worker)
+        env:
+          BASE: ${{ secrets.STAGING_BASE_URL }}
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS "$BASE/health/ready" >/dev/null && curl -fsS "$BASE/health/workers" >/dev/null; then
+              curl -fsS "$BASE/health/ready"; echo
+              curl -fsS "$BASE/health/workers"; echo
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "staging did not become ready" >&2
+          curl -sS "$BASE/health/ready" || true
+          curl -sS "$BASE/health/workers" || true
+          exit 1
+
+  smoke:
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Public endpoints answer
+        env:
+          BASE: ${{ secrets.STAGING_BASE_URL }}
+        run: |
+          curl -fsS "$BASE/health/live"
+          curl -fsS "$BASE/openapi.json" -o /dev/null
+          curl -fsS "$BASE/sandbox/health" -o /dev/null || echo "sandbox mock has no /health (ok)"

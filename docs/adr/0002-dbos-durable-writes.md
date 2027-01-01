@@ -77,6 +77,17 @@ The full suite (330 tests) passes, including property-based tests of the state m
   existing tools still work unchanged on the new path (their `execute` verifies, and `reconcile`
   matches recent bookings). They should move to `verify` plus `status_lookup` when Karryam
   provides them.
+- **Done since (2027-01-01):** worker readiness (a Valkey heartbeat per worker, read by
+  `GET /health/workers` and the Compose health check `python -m cosmicforge_ai.workers.health`);
+  HQ alerts for writes closed as unconfirmed (an `alert.execution_unresolved` audit event,
+  an optional `ALERT_WEBHOOK_URL`, and `GET /v1/admin/executions/unresolved`); product
+  outcome events that trigger reconciliation at once (ADR 0008). The gate and milestone 25.1
+  now run in CI with Valkey, and a skipped test fails the run.
 - **Not done yet:** resending a write when an *authoritative* status lookup proves it never
-  arrived; multi-worker recovery coordination (DBOS Conductor, or a recovery job); a readiness
-  check for the worker; and alerts to HQ for writes closed as unconfirmed (only logs today).
+  arrived; multi-worker recovery coordination (DBOS Conductor, or a recovery job).
+
+## Approval
+
+| Role | Name | Decision | Date |
+|---|---|---|---|
+| Technical lead | | | |

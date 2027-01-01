@@ -6,7 +6,7 @@ authenticator check: ``POST /auth/step-up``. R3 actions create a request that a
 different authorised person approves under ``/approvals``.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Annotated, Any, Literal
 
@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from cosmicforge_ai import administration
+from cosmicforge_ai.core.orchestration.write_steps import OUTCOME_UNCONFIRMED
 from cosmicforge_ai.gateway.api.admin_dependencies import (
     CurrentStaff,
     admin,
@@ -28,6 +29,7 @@ from cosmicforge_ai.security import auditing
 from cosmicforge_ai.security.authorization import hq
 from cosmicforge_ai.security.kill_switches import Scope, Switch
 from cosmicforge_ai.shared.errors import ErrorResponse, PlatformError
+from cosmicforge_ai.tools import execution
 
 router = APIRouter(prefix="/v1/admin", dependencies=[Depends(admin_network)])
 
@@ -672,3 +674,89 @@ async def usage_report(
     start, end = time_range(since, until)
     lines = await usage_store.report(admin(request).db, group_by, start, end, product=product)
     return to_report(group_by, start, end, product, lines)
+
+
+# ─── operations: unresolved writes, model routes ──────────────────────────────
+
+OPERATIONS: list[str | Enum] = ["admin: operations"]
+
+
+class UnresolvedOut(BaseModel):
+    execution_id: str = Field(description="Also the confirmation card id and idempotency key.")
+    product: str
+    account_id: str
+    tool: str
+    status: str = Field(description="`unknown`: still reconciling; `failed`: closed unconfirmed.")
+    error_code: str | None
+    started_at: datetime
+    sent_at: datetime | None
+    finished_at: datetime | None
+
+
+class RouteHealthOut(BaseModel):
+    route: str
+    state: str = Field(description="closed (in use), open (resting) or half_open (trial due)")
+    consecutive_failures: int
+    last_error: str | None
+    last_success: datetime | None
+    last_failure: datetime | None
+    last_probe: datetime | None
+    seconds_until_trial: float
+
+
+@router.get(
+    "/executions/unresolved",
+    tags=OPERATIONS,
+    response_model=list[UnresolvedOut],
+    responses=ERRORS,
+    summary="Writes whose outcome is not confirmed (R0)",
+    operation_id="admin_unresolved_executions",
+)
+async def unresolved_executions(
+    request: Request,
+    principal: CurrentStaff,
+    days: Annotated[int, Query(ge=1, le=90)] = 7,
+) -> list[UnresolvedOut]:
+    """Every write that may or may not have happened: closed as `OUTCOME_UNCONFIRMED` in
+    the last `days`, or still reconciling after 10 minutes. Check each with the product;
+    each closed one also raised an `alert.execution_unresolved` audit event."""
+    hq.check(principal, "execution.view")
+    rows = await execution.unresolved(
+        admin(request).db,
+        closed_code=OUTCOME_UNCONFIRMED,
+        since=datetime.now(UTC) - timedelta(days=days),
+        stuck_after=timedelta(minutes=10),
+    )
+    return [
+        UnresolvedOut(
+            execution_id=r.id,
+            product=r.product,
+            account_id=r.account_id,
+            tool=r.tool_name,
+            status=r.status,
+            error_code=r.error_code,
+            started_at=r.started_at,
+            sent_at=r.sent_at,
+            finished_at=r.finished_at,
+        )
+        for r in rows
+    ]
+
+
+@router.get(
+    "/models/routes",
+    tags=OPERATIONS,
+    response_model=list[RouteHealthOut],
+    responses=ERRORS,
+    summary="Model route health: circuit state per provider (R0)",
+    operation_id="admin_model_routes",
+)
+async def model_routes(request: Request, principal: CurrentStaff) -> list[RouteHealthOut]:
+    """Each configured route's circuit breaker, fed by real calls and the background
+    provider probe. Switching a route off is a kill switch (`scope: provider`)."""
+    hq.check(principal, "models.view")
+    health = request.app.state.route_health
+    return [
+        RouteHealthOut(**{**s.__dict__, "state": s.state.value})
+        for s in health.statuses(request.app.state.model_routes)
+    ]

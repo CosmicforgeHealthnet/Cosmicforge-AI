@@ -326,3 +326,113 @@ async def test_an_unclear_write_is_never_repeated_and_is_reconciled(
     assert checked.execution and checked.execution.status is ExecutionStatus.SUCCEEDED
     assert checked.execution.reference == "found"
     assert len(shop.executed) == 1
+
+
+async def test_changed_details_void_the_card_and_need_a_new_confirmation(
+    sessions: async_sessionmaker[AsyncSession], registry: ToolRegistry, shop: FakeShop
+) -> None:
+    """Anything the card was bound to (who, tool, payload, amount) differing from the
+    product's current facts voids it; the user must confirm the new card."""
+    card = await new_card(sessions, registry)
+    async with sessions() as session, session.begin():
+        await session.execute(
+            update(ConfirmationRow)
+            .where(ConfirmationRow.id == card.card_id)
+            .values(binding_hash="0" * 64)  # what was shown no longer matches
+        )
+
+    with pytest.raises(PlatformError) as caught:
+        await confirm(sessions, registry, ADA, card.card_id, POLICY)
+
+    assert caught.value.code == "CARD_CHANGED"
+    assert shop.executed == []
+
+
+async def test_repeated_confirms_after_success_never_execute_again(
+    sessions: async_sessionmaker[AsyncSession], registry: ToolRegistry, shop: FakeShop
+) -> None:
+    card = await new_card(sessions, registry)
+    await confirm(sessions, registry, ADA, card.card_id, POLICY)
+
+    again = await asyncio.gather(
+        *(confirm(sessions, registry, ADA, card.card_id, POLICY) for _ in range(5))
+    )
+
+    assert len(shop.executed) == 1
+    assert {r.execution.reference for r in again if r.execution} == {"order-1"}
+
+
+async def test_a_write_never_confirmed_is_closed_and_hq_is_alerted(
+    sessions: async_sessionmaker[AsyncSession], registry: ToolRegistry, shop: FakeShop
+) -> None:
+    from cosmicforge_ai.core.orchestration.write_flow import Outcome
+    from cosmicforge_ai.core.orchestration.write_steps import OUTCOME_UNCONFIRMED
+    from cosmicforge_ai.observability.alerts import Alerts
+    from cosmicforge_ai.security import auditing
+    from cosmicforge_ai.tools import execution
+
+    shop.fail_with = ProductError(
+        ErrorCode.TIMEOUT, product="karryam", message="Slow.", outcome_unknown=True
+    )
+    card = await new_card(sessions, registry)
+    await confirm(sessions, registry, ADA, card.card_id, POLICY)
+    steps = CardWriteSteps(
+        db=sessions,
+        registry=registry,
+        vault=DelegationVault(FakeStore(), vault_key(Ed25519PrivateKey.generate())),
+        alerts=Alerts(db=sessions, source="test"),
+    )
+
+    await steps.finish(card.card_id, Outcome.UNKNOWN)  # still unclear after ~24 hours
+
+    assert await execution.error_code_of(sessions, card.card_id) == OUTCOME_UNCONFIRMED
+    [alert] = await auditing.recent(sessions, action_prefix="alert.execution_unresolved")
+    assert alert.target_id == card.card_id
+    listed = await execution.unresolved(
+        sessions,
+        closed_code=OUTCOME_UNCONFIRMED,
+        since=datetime.now(UTC) - timedelta(days=1),
+        stuck_after=timedelta(minutes=10),
+    )
+    assert [r.id for r in listed] == [card.card_id]
+    assert len(shop.executed) == 1  # never resent
+
+
+class Woken:
+    def __init__(self) -> None:
+        self.cards: list[str] = []
+
+    async def wake(self, card_id: str, principal: object = None) -> None:
+        self.cards.append(card_id)
+
+
+async def test_an_outcome_event_reconciles_an_unclear_write_through_the_product(
+    sessions: async_sessionmaker[AsyncSession], registry: ToolRegistry, shop: FakeShop
+) -> None:
+    from cosmicforge_ai.products.framework.events import EventHandler, ProductEvent
+
+    shop.fail_with = ProductError(
+        ErrorCode.TIMEOUT, product="karryam", message="Slow.", outcome_unknown=True
+    )
+    card = await new_card(sessions, registry)
+    await confirm(sessions, registry, ADA, card.card_id, POLICY)
+    woken = Woken()
+    handler = EventHandler(db=sessions, dedup=FakeStore(), revoker=None, orchestrator=woken)  # type: ignore[arg-type]
+    event = ProductEvent(
+        event_id="evt-00000001",
+        type="operation.completed",  # type: ignore[arg-type]
+        occurred_at=datetime.now(UTC),
+        user_id=ADA.account_id,
+        operation_id="order-77",
+        idempotency_key=card.card_id,
+    )
+
+    handled = await handler.handle("karryam", event)
+    repeat = await handler.handle("karryam", event)
+
+    assert handled.action == "reconciling"
+    assert woken.cards == [card.card_id]  # checked with the product, not marked done
+    assert repeat.outcome.value == "duplicate"
+    # Another user's id with the same key changes nothing.
+    other = event.model_copy(update={"event_id": "evt-00000002", "user_id": BOLA.account_id})
+    assert (await handler.handle("karryam", other)).action == "recorded"

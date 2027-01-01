@@ -1,22 +1,17 @@
 # `.github/workflows/`
 
-`ci.yml` runs on every push and pull request: lint, type check, tests and secret scanning. It grows to include integration, contract, OpenAPI, fast evaluation, failover and (from week 9) trading risk suites.
-
-Further workflows are added in the weeks shown:
-
-| Workflow | Purpose | Added |
+| Workflow | Runs on | What it does |
 | --- | --- | --- |
-| security-scanning.yml | Gitleaks, Semgrep, Trivy | Weeks 1–2 |
-| nightly-evals.yml | Full evaluation and safety suites | Weeks 1–2 |
-| model-benchmark.yml | Benchmark new open-source model candidates | Weeks 1–2 |
-| container-build.yml | Build, scan and sign images | Weeks 1–2 |
-| deploy-staging.yml | Deploy every merge to staging | Weeks 1–2 |
-| staging-acceptance.yml | Acceptance and smoke tests on staging | Weeks 3–6 |
-| deploy-production.yml | Approved production deployment | Weeks 3–6 |
-| gpu-inference-validation.yml | Internal inference checks | Weeks 3–6 |
-| nightly-backtests.yml | Re-run certified strategies on new data | Weeks 7–10 |
-| data-pipeline-validation.yml | Data pipeline checks | Weeks 7–10 |
-| model-evaluation.yml | Independent model certification | Weeks 11–14 |
-| gpu-training-validation.yml | Training job checks | Weeks 11–14 |
-| model-deployment.yml | Shadow → canary → promote | Weeks 11–14 |
-| model-rollback.yml | Model rollback | Weeks 11–14 |
+| `ci.yml` | Every push to `main`/`staging`, every pull request | Lint, type check, configuration check, tool manifests, migrations (apply, roll back, re-apply, match models), the **whole** test suite with PostgreSQL **and Valkey** (DBOS worker-kill gate, milestone 25.1, kill-switch propagation, OpenAPI contract). `CI_FORBID_SKIPS=1`: a skipped mandatory test fails the run. Compose files render. Gitleaks over full history |
+| `security-scanning.yml` | Pushes, pull requests, daily | `pip-audit --strict` on the locked dependencies; Trivy filesystem scan (vulnerabilities, misconfiguration, secrets) |
+| `container-build.yml` | Pushes, pull requests | Build the image, Trivy scan (fails on fixable HIGH/CRITICAL), SBOM; on `main`/`staging`: push to GHCR, **cosign keyless signature**, signed SBOM attestation, build provenance |
+| `deploy-staging.yml` | After `ci` passes on a push to `staging` | SSH to the staging stack, check out that exact commit, configuration check, migrations, `docker compose up`, then wait for `/health/ready` and `/health/workers`, then smoke checks |
+| `model-benchmark.yml` | Mondays 02:00 UTC, or by hand | Validate every evaluation suite; benchmark every configured hosted route on the same suites; keep the results for a year as certification evidence |
+
+Settings each workflow needs (environments, secrets, required checks) are in
+[`docs/security/repository-security.md`](../../docs/security/repository-security.md).
+
+Still to come, in the weeks shown by the repository structure: `staging-acceptance.yml`
+and `deploy-production.yml` (weeks 3–6), `gpu-inference-validation.yml` (weeks 3–6),
+trading and data pipelines (weeks 7–10), model evaluation, deployment and rollback
+(weeks 11–14).

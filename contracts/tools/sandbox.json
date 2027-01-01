@@ -1,0 +1,1137 @@
+{
+  "product": "sandbox",
+  "manifest_version": 1,
+  "generated_by": "python -m cosmicforge_ai.products.framework.manifest --write",
+  "tools": [
+    {
+      "name": "sandbox.orders.cancel",
+      "version": 1,
+      "kind": "write",
+      "description": "Cancel one of the user's test orders.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L2",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 20000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "order_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Order Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "title": "OrderId",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "price": {
+            "$ref": "#/$defs/Money"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "quantity",
+          "price",
+          "status"
+        ],
+        "title": "Order",
+        "type": "object"
+      },
+      "write": {
+        "idempotency_key": true,
+        "verify": true,
+        "status_lookup": true
+      }
+    },
+    {
+      "name": "sandbox.orders.create",
+      "version": 1,
+      "kind": "write",
+      "description": "Place a test order (parcel, envelope or box).",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L2",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 20000,
+      "moves_money": true,
+      "input_schema": {
+        "properties": {
+          "item": {
+            "description": "What to order: parcel, envelope or box.",
+            "maxLength": 100,
+            "title": "Item",
+            "type": "string"
+          },
+          "quantity": {
+            "default": 1,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "OrderRequest",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "price": {
+            "$ref": "#/$defs/Money"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "quantity",
+          "price",
+          "status"
+        ],
+        "title": "Order",
+        "type": "object"
+      },
+      "write": {
+        "idempotency_key": true,
+        "verify": true,
+        "status_lookup": true
+      }
+    },
+    {
+      "name": "sandbox.orders.get",
+      "version": 1,
+      "kind": "read",
+      "description": "One test order by id.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "order_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Order Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "title": "OrderId",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "price": {
+            "$ref": "#/$defs/Money"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "quantity",
+          "price",
+          "status"
+        ],
+        "title": "Order",
+        "type": "object"
+      }
+    },
+    {
+      "name": "sandbox.orders.list",
+      "version": 1,
+      "kind": "read",
+      "description": "The user's test orders.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          },
+          "Order": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "item": {
+                "title": "Item",
+                "type": "string"
+              },
+              "quantity": {
+                "title": "Quantity",
+                "type": "integer"
+              },
+              "price": {
+                "$ref": "#/$defs/Money"
+              },
+              "status": {
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "item",
+              "quantity",
+              "price",
+              "status"
+            ],
+            "title": "Order",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "orders": {
+            "items": {
+              "$ref": "#/$defs/Order"
+            },
+            "title": "Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "orders"
+        ],
+        "title": "Orders",
+        "type": "object"
+      }
+    },
+    {
+      "name": "sandbox.orders.quote",
+      "version": 1,
+      "kind": "read",
+      "description": "Price of a test order.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "item": {
+            "description": "What to order: parcel, envelope or box.",
+            "maxLength": 100,
+            "title": "Item",
+            "type": "string"
+          },
+          "quantity": {
+            "default": 1,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "OrderRequest",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "price": {
+            "$ref": "#/$defs/Money"
+          }
+        },
+        "required": [
+          "item",
+          "quantity",
+          "price"
+        ],
+        "title": "Quote",
+        "type": "object"
+      }
+    },
+    {
+      "name": "sandbox.places.search",
+      "version": 1,
+      "kind": "read",
+      "description": "Find a place by the user's words; returns place ids for rides.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "query": {
+            "description": "The place in the user's words, e.g. 'the airport' or 'Lekki'.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "PlaceQuery",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "PlaceOut": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "title": "PlaceOut",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/$defs/PlaceOut"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places"
+        ],
+        "title": "Places",
+        "type": "object"
+      }
+    },
+    {
+      "name": "sandbox.rides.book",
+      "version": 1,
+      "kind": "write",
+      "description": "Book a ride between two places (needs both place ids).",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L2",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 20000,
+      "moves_money": true,
+      "input_schema": {
+        "description": "Both places are required: if the user hasn't said where to be picked up, ask.",
+        "properties": {
+          "pickup_place_id": {
+            "description": "From sandbox.places.search. Never guessed.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Pickup Place Id",
+            "type": "string"
+          },
+          "destination_place_id": {
+            "description": "From sandbox.places.search.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Destination Place Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pickup_place_id",
+          "destination_place_id"
+        ],
+        "title": "RideRequest",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          },
+          "PlaceOut": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "title": "PlaceOut",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "pickup": {
+            "$ref": "#/$defs/PlaceOut"
+          },
+          "destination": {
+            "$ref": "#/$defs/PlaceOut"
+          },
+          "fare": {
+            "$ref": "#/$defs/Money"
+          },
+          "driver": {
+            "title": "Driver",
+            "type": "string"
+          },
+          "car": {
+            "title": "Car",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "pickup",
+          "destination",
+          "fare",
+          "driver",
+          "car"
+        ],
+        "title": "Ride",
+        "type": "object"
+      },
+      "write": {
+        "idempotency_key": true,
+        "verify": true,
+        "status_lookup": true
+      }
+    },
+    {
+      "name": "sandbox.rides.cancel",
+      "version": 1,
+      "kind": "write",
+      "description": "Cancel one of the user's rides.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L2",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 20000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "ride_id": {
+            "description": "e.g. RIDE-4F2A9C",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Ride Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ride_id"
+        ],
+        "title": "RideId",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          },
+          "PlaceOut": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "title": "PlaceOut",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "pickup": {
+            "$ref": "#/$defs/PlaceOut"
+          },
+          "destination": {
+            "$ref": "#/$defs/PlaceOut"
+          },
+          "fare": {
+            "$ref": "#/$defs/Money"
+          },
+          "driver": {
+            "title": "Driver",
+            "type": "string"
+          },
+          "car": {
+            "title": "Car",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "pickup",
+          "destination",
+          "fare",
+          "driver",
+          "car"
+        ],
+        "title": "Ride",
+        "type": "object"
+      },
+      "write": {
+        "idempotency_key": true,
+        "verify": true,
+        "status_lookup": true
+      }
+    },
+    {
+      "name": "sandbox.rides.get",
+      "version": 1,
+      "kind": "read",
+      "description": "One ride by its id.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {
+          "ride_id": {
+            "description": "e.g. RIDE-4F2A9C",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Ride Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ride_id"
+        ],
+        "title": "RideId",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          },
+          "PlaceOut": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "title": "PlaceOut",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "pickup": {
+            "$ref": "#/$defs/PlaceOut"
+          },
+          "destination": {
+            "$ref": "#/$defs/PlaceOut"
+          },
+          "fare": {
+            "$ref": "#/$defs/Money"
+          },
+          "driver": {
+            "title": "Driver",
+            "type": "string"
+          },
+          "car": {
+            "title": "Car",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "pickup",
+          "destination",
+          "fare",
+          "driver",
+          "car"
+        ],
+        "title": "Ride",
+        "type": "object"
+      }
+    },
+    {
+      "name": "sandbox.rides.list",
+      "version": 1,
+      "kind": "read",
+      "description": "The user's rides.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          },
+          "PlaceOut": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "title": "PlaceOut",
+            "type": "object"
+          },
+          "Ride": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "status": {
+                "title": "Status",
+                "type": "string"
+              },
+              "pickup": {
+                "$ref": "#/$defs/PlaceOut"
+              },
+              "destination": {
+                "$ref": "#/$defs/PlaceOut"
+              },
+              "fare": {
+                "$ref": "#/$defs/Money"
+              },
+              "driver": {
+                "title": "Driver",
+                "type": "string"
+              },
+              "car": {
+                "title": "Car",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "pickup",
+              "destination",
+              "fare",
+              "driver",
+              "car"
+            ],
+            "title": "Ride",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "rides": {
+            "items": {
+              "$ref": "#/$defs/Ride"
+            },
+            "title": "Rides",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rides"
+        ],
+        "title": "Rides",
+        "type": "object"
+      }
+    },
+    {
+      "name": "sandbox.rides.quote",
+      "version": 1,
+      "kind": "read",
+      "description": "Fare and times for a ride.",
+      "status": "active",
+      "roles": [
+        "user"
+      ],
+      "scopes": [],
+      "confirmation_level": "L0",
+      "data_class_out": "personal_operational",
+      "timeout_ms": 10000,
+      "moves_money": false,
+      "input_schema": {
+        "description": "Both places are required: if the user hasn't said where to be picked up, ask.",
+        "properties": {
+          "pickup_place_id": {
+            "description": "From sandbox.places.search. Never guessed.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Pickup Place Id",
+            "type": "string"
+          },
+          "destination_place_id": {
+            "description": "From sandbox.places.search.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Destination Place Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pickup_place_id",
+          "destination_place_id"
+        ],
+        "title": "RideRequest",
+        "type": "object"
+      },
+      "output_schema": {
+        "$defs": {
+          "Money": {
+            "description": "An amount exactly as the product reported it, in minor units (kobo for NGN).\n\n``display`` is formatted in code so the model never does arithmetic on money.",
+            "properties": {
+              "amount_minor": {
+                "title": "Amount Minor",
+                "type": "integer"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "display": {
+                "title": "Display",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency",
+              "display"
+            ],
+            "title": "Money",
+            "type": "object"
+          },
+          "PlaceOut": {
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "title": "PlaceOut",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "pickup": {
+            "$ref": "#/$defs/PlaceOut"
+          },
+          "destination": {
+            "$ref": "#/$defs/PlaceOut"
+          },
+          "distance_km": {
+            "title": "Distance Km",
+            "type": "number"
+          },
+          "fare": {
+            "$ref": "#/$defs/Money"
+          },
+          "pickup_eta_minutes": {
+            "title": "Pickup Eta Minutes",
+            "type": "integer"
+          },
+          "trip_minutes": {
+            "title": "Trip Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pickup",
+          "destination",
+          "distance_km",
+          "fare",
+          "pickup_eta_minutes",
+          "trip_minutes"
+        ],
+        "title": "RideQuote",
+        "type": "object"
+      }
+    }
+  ]
+}

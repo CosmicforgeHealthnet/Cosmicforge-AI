@@ -1,0 +1,96 @@
+{
+  "$defs": {
+    "EventType": {
+      "enum": [
+        "operation.completed",
+        "operation.cancelled",
+        "operation.failed",
+        "identity.signed_out",
+        "identity.password_changed",
+        "identity.account_blocked",
+        "identity.role_changed"
+      ],
+      "title": "EventType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "An event a product backend sends to POST /v1/products/events (capability 6). Generated from products/framework/events.py.",
+  "properties": {
+    "event_id": {
+      "description": "Unique per event; repeats are ignored.",
+      "maxLength": 128,
+      "minLength": 8,
+      "title": "Event Id",
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/EventType"
+    },
+    "occurred_at": {
+      "description": "When it happened at the product (ISO 8601).",
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "user_id": {
+      "description": "The product's stable user id (the one its `/me` endpoint returns).",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "User Id",
+      "type": "string"
+    },
+    "operation_id": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The product's id for the operation.",
+      "title": "Operation Id"
+    },
+    "idempotency_key": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The `Idempotency-Key` CosmicForge sent with the write, when the operation came from the assistant.",
+      "title": "Idempotency Key"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "maxLength": 60,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A short machine code, e.g. `DRIVER_CANCELLED`. Never free text.",
+      "title": "Reason"
+    }
+  },
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "user_id"
+  ],
+  "title": "ProductEvent",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cosmicforge.ai/contracts/events/product-event.v1.schema.json"
+}

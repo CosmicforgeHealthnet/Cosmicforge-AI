@@ -255,3 +255,22 @@ async def test_the_week_1_gate(api_side: tuple[Db, object, DbosOrchestrator, Pro
 
     await wait_for(lambda: state_is(db, card.card_id, WorkflowState.EXPIRED), "expiry", 30)
     assert (processes.stats() or {})["created"] == 3
+
+
+async def test_the_real_worker_reports_readiness(
+    gate: tuple[Settings, Processes],
+) -> None:
+    """Worker readiness monitoring: the running worker's heartbeat is visible (what
+    GET /health/workers and the Compose health check read)."""
+    from cosmicforge_ai.observability.health.workers import live_workers
+
+    settings, processes = gate
+    valkey = create_valkey(settings)
+    try:
+        beats = await live_workers(valkey)
+        assert "gate-worker" in [b.worker_id for b in beats]
+        [mine] = [b for b in beats if b.worker_id == "gate-worker"]
+        assert mine.workflow_version == "gate"
+        assert mine.age_seconds < 15
+    finally:
+        await valkey.aclose()

@@ -120,6 +120,10 @@ class CentralAuth:
             return "unavailable" if exc.code == "ASSISTANT_UNAVAILABLE" else "paused"
         return kill_switches.board().state(product)
 
+    async def revoke_user(self, product: str, account_id: str) -> None:
+        """End all of a user's assistant tokens (identity revocation events)."""
+        await self._tokens.revoke_user(product, account_id)
+
     async def sign_out(self, bearer: str | None) -> None:
         if not bearer:
             raise AuthenticationError(AuthFailure.MISSING_TOKEN)
