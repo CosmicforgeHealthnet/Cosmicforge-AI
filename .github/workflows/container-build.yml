@@ -40,11 +40,16 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Scan the image (fails on fixable HIGH or CRITICAL)
         uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          # ghcr.io rate-limits shared runners (TOOMANYREQUESTS); use Aqua's mirrors.
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db,mirror.gcr.io/aquasec/trivy-db
+          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db,mirror.gcr.io/aquasec/trivy-java-db
         with:
           image-ref: ${{ steps.name.outputs.image }}:${{ github.sha }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+          cache: true
       - name: SBOM
         uses: anchore/sbom-action@v0
         with:
