@@ -41,6 +41,8 @@ jobs:
           # ghcr.io rate-limits shared runners (TOOMANYREQUESTS); use Aqua's mirrors.
           TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db,mirror.gcr.io/aquasec/trivy-db
           TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db,mirror.gcr.io/aquasec/trivy-java-db
+          # Narrow, canary-tested exceptions for false positives (trivy-secret.yaml).
+          TRIVY_SECRET_CONFIG: trivy-secret.yaml
         with:
           cache: true
           scan-type: fs
